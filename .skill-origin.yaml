@@ -1,7 +1,7 @@
 # Written by the skill that scaffolded this app; `webserver-upgrade` reads and
 # updates it. Commit it: it is how an update knows where this app started.
 skill: python-webserver
-commit: 608cadf3f2eccf4cbf8d625923fd09b567fe9a20
+commit: bdc6937c460d388dac30ddfbba4cabd09688c61b
 project_name: "fMRI Experiment Designer"
 slug: fmri-experiment-designer
 port: 23313
