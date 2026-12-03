@@ -371,6 +371,8 @@ const Trials = {
 
     const vlines = [];
     for ( let r = 0; r < result.repeats; r += 1 ) vlines.push( { x: r * result.period , label: Ui.t( "trials.resp_trial" ).replace( "{n}" , r + 1 ) , bottom: true } );
+    const responsesName = "responses-" + ( tt.name || tt.id );
+    let shareTimer = 0;
     const plot = Charts.linePlot( {
       key: "resp." + tt.id , t: result.t , height: 260 , zoom: true , legend: true ,
       title: Ui.t( "trials.responses_title" ).replace( "{name}" , tt.name || "" ),
@@ -403,12 +405,13 @@ const Trials = {
         view.x0 = 0;
         view.x1 = Math.min( result.t[ result.t.length - 1 ] , Math.max( result.period + doc.hrf.peak_delay , settled + 1 ) );
       } } ],
+      // The links' address shows the window last set, as a click downloads.
+      onDraw: () => {
+        window.clearTimeout( shareTimer );
+        shareTimer = window.setTimeout( () => { if ( plot ) Charts.share( responsesName , () => plot.svg( true , true ) ); } , 800 );
+      },
     } );
     body.appendChild( plot.element );
-    // A click downloads the window in view; the links' address (and the
-    // server copy behind it) is the whole figure, which zooming leaves alone.
-    const responsesName = "responses-" + ( tt.name || tt.id );
-    Charts.share( responsesName , () => plot.svg( true ) );
     body.appendChild( Charts.downloads( ( light ) => plot.svg( light , true ) , responsesName , ( file ) => Charts.figureAddress( file ) ) );
     body.appendChild( Ui.muted( Ui.t( "trials.responses_caption" ) , "mt-2" ) );
     const colors = Charts.palette().series;

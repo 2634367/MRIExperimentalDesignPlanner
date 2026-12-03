@@ -67,6 +67,7 @@ const Charts = {
   //         bands[{ x0, x1, series? }], vlines[{ x, label?, series?, color?, dash?, row?, bottom? }],
   //         (bottom: label just above the x axis, clear of marker labels),
   //         markers[{ x, y, label?, series? }], xLabel, zoom (bool),
+  //         onDraw() (after each redraw: a zoom, pan, resize or curve toggle),
   //         areas[{ values[], color{ light, dark }, opacity?, series? }] (filled
   //         between 0 and values, under the curves),
   //         keys[{ label, color{ light, dark }, opacity? }] (legend swatches for areas),
@@ -114,6 +115,7 @@ const Charts = {
       geometry = built.geometry;
       host.replaceChildren( built.svg );
       if ( slider && document.activeElement !== slider ) slider.value = sliderLevel();
+      if ( spec.onDraw ) spec.onDraw();
     };
 
     if ( spec.zoom ) {
