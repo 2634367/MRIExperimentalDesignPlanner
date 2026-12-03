@@ -69,6 +69,7 @@ const Charts = {
   //         areas[{ values[], color{ light, dark }, opacity?, series? }] (filled
   //         between 0 and values, under the curves),
   //         keys[{ label, color{ light, dark }, opacity? }] (legend swatches for areas),
+  //         notes[{ text, series? }] (lines of numbers under an exported copy only),
   //         buttons[{ text, icon, run(view) }], light (bool), width?, hideKey? }
   // Returns { element, svg(light, visible), shown(i), setShown(i, on), onChange(fn) } --
   // svg() draws a fresh copy for export, without the curves hidden on screen.
@@ -245,11 +246,13 @@ const Charts = {
   },
 
   drawLines( spec , view , width , pal , exporting ) {
-    const height = spec.height || 260;
     const hidden = spec.hidden || new Set();
     const shown = ( i ) => i == null || !hidden.has( i );
+    const notes = exporting ? ( spec.notes || [] ).filter( ( n ) => shown( n.series ) ) : [];
+    const notesHeight = notes.length ? notes.length * 18 + 8 : 0;
+    const height = ( spec.height || 260 ) + notesHeight;
     const legendRows = exporting && ( spec.series.length - hidden.size > 1 || ( spec.keys || [] ).length ) ? 1 : 0;
-    const pad = { left: 52 , right: 16 , top: 14 , bottom: 34 + legendRows * 20 };
+    const pad = { left: 52 , right: 16 , top: 14 , bottom: 34 + legendRows * 20 + notesHeight };
     const svg = this.svg( width , height , pal );
     if ( spec.title && exporting ) {
       pad.top = 30;
@@ -342,15 +345,26 @@ const Charts = {
       let x = pad.left;
       spec.series.forEach( ( s , i ) => {
         if ( !shown( i ) ) return;
-        this.node( "rect" , { x: x , y: height - 16 , width: 10 , height: 10 , rx: 2 , fill: color( i ) } , svg );
-        const label = this.text( svg , x + 14 , height - 7 , s.label , { fill: pal.text } );
+        this.node( "rect" , { x: x , y: height - notesHeight - 16 , width: 10 , height: 10 , rx: 2 , fill: color( i ) } , svg );
+        const label = this.text( svg , x + 14 , height - notesHeight - 7 , s.label , { fill: pal.text } );
         x += 24 + s.label.length * 6.2;
         return label;
       } );
       ( spec.keys || [] ).forEach( ( k ) => {
-        this.node( "rect" , { x: x , y: height - 16 , width: 10 , height: 10 , rx: 2 , fill: this.tone( k.color , pal ) , "fill-opacity": k.opacity || 0.4 } , svg );
-        this.text( svg , x + 14 , height - 7 , k.label , { fill: pal.text } );
+        this.node( "rect" , { x: x , y: height - notesHeight - 16 , width: 10 , height: 10 , rx: 2 , fill: this.tone( k.color , pal ) , "fill-opacity": k.opacity || 0.4 } , svg );
+        this.text( svg , x + 14 , height - notesHeight - 7 , k.label , { fill: pal.text } );
         x += 24 + k.label.length * 6.2;
+      } );
+    }
+    if ( notes.length ) {
+      notes.forEach( ( n , row ) => {
+        const y = height - notesHeight + 8 + ( row + 1 ) * 18 - 6;
+        let x = pad.left;
+        if ( n.series != null ) {
+          this.node( "rect" , { x: x , y: y - 9 , width: 10 , height: 10 , rx: 2 , fill: color( n.series ) } , svg );
+          x += 14;
+        }
+        this.text( svg , x , y , n.text , { fill: pal.text , "font-size": 10.5 } );
       } );
     }
     const cursor = this.node( "line" , { y1: pad.top , y2: pad.top + ph , stroke: pal.text , "stroke-opacity": 0.35 , visibility: "hidden" } , svg );

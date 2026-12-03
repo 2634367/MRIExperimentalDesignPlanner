@@ -388,6 +388,12 @@ const Trials = {
         { label: Ui.t( "figures.hrf_earlier" ) , color: { light: Figures.SHADE.light.earlier , dark: Figures.SHADE.dark.earlier } },
         { label: Ui.t( "figures.hrf_next" ) , color: { light: Figures.SHADE.light.next , dark: Figures.SHADE.dark.next } },
       ],
+      // The figure's numbers, one line per phase, under a downloaded copy.
+      notes: result.traces.map( ( trace , j ) => ( { series: j , text: Ui.t( "figures.hrf_row" )
+        .replace( "{phase}" , trace.label )
+        .replace( "{window}" , Charts.number( Math.round( trace.window.seconds * 10 ) / 10 ) )
+        .replace( "{earlier}" , Charts.number( Math.round( trace.fromEarlier.fraction * 1000 ) / 10 ) ).replace( "{es}" , Charts.number( Math.round( trace.fromEarlier.seconds * 10 ) / 10 ) )
+        .replace( "{next}" , Charts.number( Math.round( trace.intoNext.fraction * 1000 ) / 10 ) ).replace( "{ns}" , Charts.number( Math.round( trace.intoNext.seconds * 10 ) / 10 ) ) } ) ),
       // Trial 1 and the start of the next, so its responses peak in view.
       buttons: [ { text: Ui.t( "trials.resp_one_trial" ) , icon: "crop" , run: ( view ) => { view.x0 = 0; view.x1 = result.period + doc.hrf.peak_delay; } } ],
     } );
