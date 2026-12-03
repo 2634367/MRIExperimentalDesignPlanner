@@ -64,7 +64,8 @@ const Charts = {
   // -- the line plot ------------------------------------------------------
   //
   // spec: { key, height, t[], series[{ label, values[], color?, width?, dash? }],
-  //         bands[{ x0, x1, series? }], vlines[{ x, label?, series?, color?, dash?, row? }],
+  //         bands[{ x0, x1, series? }], vlines[{ x, label?, series?, color?, dash?, row?, bottom? }],
+  //         (bottom: label just above the x axis, clear of marker labels),
   //         markers[{ x, y, label?, series? }], xLabel, zoom (bool),
   //         areas[{ values[], color{ light, dark }, opacity?, series? }] (filled
   //         between 0 and values, under the curves),
@@ -191,8 +192,10 @@ const Charts = {
       const pal = this.palette( spec.light );
       ( spec.keys || [] ).forEach( ( k ) => {
         const swatch = Dom.el( "span" , { class: "swatch" } );
-        swatch.style.background = this.tone( k.color , pal );
-        swatch.style.opacity = k.opacity || 0.4;
+        // Like the areas it names: the same opacity and an edge in the colour.
+        const tone = this.tone( k.color , pal );
+        swatch.style.background = "color-mix(in srgb, " + tone + " " + Math.round( ( k.opacity || this.AREA_OPACITY ) * 100 ) + "%, transparent)";
+        swatch.style.boxShadow = "inset 0 0 0 1px " + tone;
         legend.appendChild( Dom.el( "span" , { class: "chart-legend-item" , children: [ swatch , Dom.el( "span" , { text: k.label } ) ] } ) );
       } );
       wrap.appendChild( legend );
@@ -240,6 +243,9 @@ const Charts = {
     return box;
   },
 
+  // Default fill opacity of linePlot areas and of their legend keys.
+  AREA_OPACITY: 0.55,
+
   // A { light, dark } colour pair in the palette being drawn.
   tone( color , pal ) {
     return color && typeof color === "object" ? color[ pal === this.LIGHT ? "light" : "dark" ] : color;
@@ -272,7 +278,10 @@ const Charts = {
     if ( hi - lo < 1e-9 ) hi = lo + 1;
     const margin = ( hi - lo ) * 0.08;
     lo -= lo < 0 ? margin : 0;
-    hi += margin;
+    // A labelled marker writes its label above its point: leave ~20 px of
+    // room over the highest value so the clip does not cut it off.
+    const labelled = ( spec.markers || [] ).some( ( m ) => m.label && shown( m.series ) && m.x >= view.x0 && m.x <= view.x1 );
+    hi += labelled ? Math.max( margin , ( hi - lo ) * 20 / Math.max( 1 , ph - 20 ) ) : margin;
     const X = ( x ) => pad.left + ( ( x - view.x0 ) / ( view.x1 - view.x0 ) ) * pw;
     const Y = ( y ) => pad.top + ( 1 - ( y - lo ) / ( hi - lo ) ) * ph;
     const clipId = "clip" + Math.random().toString( 36 ).slice( 2 , 8 );
@@ -305,7 +314,9 @@ const Charts = {
       // series: a palette slot, so an export redraws it in the light palette.
       const vc = v.series != null ? pal.series[ v.series % pal.series.length ] : v.color;
       this.node( "line" , { x1: X( v.x ) , x2: X( v.x ) , y1: pad.top , y2: pad.top + ph , stroke: vc || pal.axis , "stroke-dasharray": v.dash || "4 3" , "stroke-width": 1 } , plot );
-      if ( v.label ) this.text( plot , X( v.x ) + 4 , pad.top + 12 + ( v.row || 0 ) * 13 , v.label , { fill: vc || pal.muted , "font-size": 10 } );
+      const ly = v.bottom ? pad.top + ph - 5 - ( v.row || 0 ) * 13 : pad.top + 12 + ( v.row || 0 ) * 13;
+      if ( v.label ) this.text( plot , X( v.x ) + 4 , ly , v.label , { fill: vc || pal.muted , "font-size": 10 ,
+        stroke: pal.background , "stroke-width": 3 , "paint-order": "stroke" , "stroke-linejoin": "round" } );
     } );
     ( spec.areas || [] ).forEach( ( a ) => {
       if ( !shown( a.series ) ) return;
@@ -317,7 +328,11 @@ const Charts = {
         if ( run.length > 1 ) {
           const pts = run.map( ( k ) => X( t[ k ] ).toFixed( 1 ) + "," + Y( a.values[ k ] ).toFixed( 1 ) );
           pts.push( X( t[ run[ run.length - 1 ] ] ).toFixed( 1 ) + "," + Y( 0 ).toFixed( 1 ) , X( t[ run[ 0 ] ] ).toFixed( 1 ) + "," + Y( 0 ).toFixed( 1 ) );
-          this.node( "polygon" , { points: pts.join( " " ) , fill: this.tone( a.color , pal ) , "fill-opacity": a.opacity || 0.4 } , plot );
+          // An opaque underlay hides any band beneath, so the fill shows the
+          // same colour as its legend key; an edge keeps a thin one visible.
+          const tone = this.tone( a.color , pal );
+          this.node( "polygon" , { points: pts.join( " " ) , fill: pal.background } , plot );
+          this.node( "polygon" , { points: pts.join( " " ) , fill: tone , "fill-opacity": a.opacity || this.AREA_OPACITY , stroke: tone , "stroke-width": 1 , "stroke-linejoin": "round" } , plot );
         }
         run = [];
       };
@@ -339,7 +354,8 @@ const Charts = {
       const c = m.series == null ? pal.text : color( m.series );
       this.node( "line" , { x1: X( m.x ) , x2: X( m.x ) , y1: Y( m.y ) , y2: Y( 0 ) , stroke: c , "stroke-dasharray": "2 2" } , plot );
       this.node( "circle" , { cx: X( m.x ) , cy: Y( m.y ) , r: 3.5 , fill: c } , plot );
-      if ( m.label ) this.text( plot , X( m.x ) + 5 , Y( m.y ) - 6 , m.label , { fill: c , "font-size": 10 } );
+      if ( m.label ) this.text( plot , X( m.x ) + 5 , Y( m.y ) - 6 , m.label , { fill: c , "font-size": 10 ,
+        stroke: pal.background , "stroke-width": 3 , "paint-order": "stroke" , "stroke-linejoin": "round" } );
     } );
     if ( legendRows ) {
       let x = pad.left;
@@ -351,7 +367,9 @@ const Charts = {
         return label;
       } );
       ( spec.keys || [] ).forEach( ( k ) => {
-        this.node( "rect" , { x: x , y: height - notesHeight - 16 , width: 10 , height: 10 , rx: 2 , fill: this.tone( k.color , pal ) , "fill-opacity": k.opacity || 0.4 } , svg );
+        // Drawn like the areas it names: same opacity, same edge.
+        const tone = this.tone( k.color , pal );
+        this.node( "rect" , { x: x + 0.5 , y: height - notesHeight - 15.5 , width: 9 , height: 9 , rx: 2 , fill: tone , "fill-opacity": k.opacity || this.AREA_OPACITY , stroke: tone , "stroke-width": 1 } , svg );
         this.text( svg , x + 14 , height - notesHeight - 7 , k.label , { fill: pal.text } );
         x += 24 + k.label.length * 6.2;
       } );

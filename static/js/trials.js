@@ -370,7 +370,7 @@ const Trials = {
     body.appendChild( stats );
 
     const vlines = [];
-    for ( let r = 0; r < result.repeats; r += 1 ) vlines.push( { x: r * result.period , label: Ui.t( "trials.resp_trial" ).replace( "{n}" , r + 1 ) , row: 1 } );
+    for ( let r = 0; r < result.repeats; r += 1 ) vlines.push( { x: r * result.period , label: Ui.t( "trials.resp_trial" ).replace( "{n}" , r + 1 ) , bottom: true } );
     const plot = Charts.linePlot( {
       key: "resp." + tt.id , t: result.t , height: 260 , zoom: true , legend: true ,
       title: Ui.t( "trials.responses_title" ).replace( "{name}" , tt.name || "" ),
@@ -379,8 +379,10 @@ const Trials = {
       markers: result.traces.map( ( x , i ) => ( { x: x.peakTime , y: x.values[ Math.round( x.peakTime * 10 ) ] , series: i , label: Tables.f( x.peakTime , 1 ) + " s" } ) ),
       vlines: vlines,
       // The time each response shares with earlier ones and with later
-      // trials', shaded as on the trial figure.
-      areas: [].concat( ...Efficiency.responseFills( result , doc.hrf ).map( ( f ) => [
+      // trials', shaded as on the trial figure: trial 1 only, the trial the
+      // numbers under the chart describe (a later trial's "earlier" fill
+      // would lie on top of trial 1's "later" fill).
+      areas: [].concat( ...Efficiency.responseFills( result , doc.hrf ).filter( ( f ) => f.r === 0 ).map( ( f ) => [
         { values: f.earlier , color: { light: Figures.SHADE.light.earlier , dark: Figures.SHADE.dark.earlier } , series: f.j },
         { values: f.next , color: { light: Figures.SHADE.light.next , dark: Figures.SHADE.dark.next } , series: f.j },
       ] ) ).filter( ( a ) => a.values.some( ( v ) => v !== 0 ) ),
@@ -394,8 +396,13 @@ const Trials = {
         .replace( "{window}" , Charts.number( Math.round( trace.window.seconds * 10 ) / 10 ) )
         .replace( "{earlier}" , Charts.number( Math.round( trace.fromEarlier.fraction * 1000 ) / 10 ) ).replace( "{es}" , Charts.number( Math.round( trace.fromEarlier.seconds * 10 ) / 10 ) )
         .replace( "{next}" , Charts.number( Math.round( trace.intoNext.fraction * 1000 ) / 10 ) ).replace( "{ns}" , Charts.number( Math.round( trace.intoNext.seconds * 10 ) / 10 ) ) } ) ),
-      // Trial 1 and the start of the next, so its responses peak in view.
-      buttons: [ { text: Ui.t( "trials.resp_one_trial" ) , icon: "crop" , run: ( view ) => { view.x0 = 0; view.x1 = result.period + doc.hrf.peak_delay; } } ],
+      // Trial 1 and the start of the next, so its responses peak in view,
+      // out to where trial 1's last response window ends (its shading too).
+      buttons: [ { text: Ui.t( "trials.resp_one_trial" ) , icon: "crop" , run: ( view ) => {
+        const settled = Math.max( 0 , ...result.traces.map( ( x ) => Math.max( 0 , ...x.windows.map( ( w ) => w[ 1 ] ) ) ) );
+        view.x0 = 0;
+        view.x1 = Math.min( result.t[ result.t.length - 1 ] , Math.max( result.period + doc.hrf.peak_delay , settled + 1 ) );
+      } } ],
     } );
     body.appendChild( plot.element );
     body.appendChild( Charts.downloads( ( light ) => plot.svg( light , true ) , "responses-" + ( tt.name || tt.id ) ) );
