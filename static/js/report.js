@@ -297,6 +297,7 @@ const Report = {
       row = await Api.publish( Doc.id , { version: version , plans: parts[ i ].plans , figures: parts[ i ].figures , finish: last , seed: seed } );
       version = row.version;
     }
+    Charts.publishedCache = null;
     return row;
   },
 

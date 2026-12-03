@@ -1891,6 +1891,9 @@ charts:
   download_png: "PNG"
   toggle_curve: "Show or hide this curve"
   png_failed: "The PNG could not be made in this browser; try the SVG."
+  link: "Link"
+  link_note: "Copied. This address shows the figure as last published; Publish again after a change and the same link shows the new one."
+  link_stale: "Copied. The design has changed since it was published, so this link still shows the older figure until you Publish again."
 
 figures:
   heading: "Figure"

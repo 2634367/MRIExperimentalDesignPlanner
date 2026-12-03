@@ -476,17 +476,87 @@ const Charts = {
 
   // A static figure (an <svg> built by make(light, width)) with its
   // downloads. On screen it is drawn at the width there is; the download at
-  // the figure's own width.
+  // the figure's own width. It is shown as an <img>, not inline SVG, so the
+  // browser's own menu works on it: Open image in new tab, Copy image, Save
+  // image as. The <title> tooltips an <img> would lose come back by hit-test.
   figure( make , filename ) {
     const host = Dom.el( "div" , { class: "chart-host chart-figure" } );
+    const img = Dom.el( "img" , { class: "chart-img" , attrs: { alt: filename || "" , draggable: "true" } } );
+    host.appendChild( img );
     let lastWidth = 0;
+    let url = "";
+    let tips = [];
     const draw = () => {
       lastWidth = host.clientWidth;
-      host.replaceChildren( make( false , lastWidth || undefined ) );
+      const svg = make( false , lastWidth || undefined );
+      tips = this.tips( svg );
+      const next = URL.createObjectURL( new Blob( [ this.serialize( svg ) ] , { type: "image/svg+xml" } ) );
+      img.width = Number( svg.getAttribute( "width" ) );
+      img.height = Number( svg.getAttribute( "height" ) );
+      img.src = next;
+      if ( url ) URL.revokeObjectURL( url );
+      url = next;
     };
+    img.addEventListener( "mousemove" , ( event ) => {
+      const box = img.getBoundingClientRect();
+      const x = ( event.clientX - box.left ) * ( img.width / ( box.width || 1 ) );
+      const y = ( event.clientY - box.top ) * ( img.height / ( box.height || 1 ) );
+      let hit = "";
+      for ( const t of tips ) if ( x >= t.x && x <= t.x + t.w && y >= t.y && y <= t.y + t.h ) hit = t.text;
+      if ( img.title !== hit ) img.title = hit;
+    } );
     // A width of 0 is a screen going away, maybe with its document.
     new ResizeObserver( () => { if ( host.clientWidth > 0 && Math.abs( host.clientWidth - lastWidth ) >= 2 ) draw(); } ).observe( host );
     draw();
-    return Dom.el( "div" , { class: "chart" , children: [ host , this.downloads( ( light ) => make( light ) , filename ) ] } );
+    const actions = this.downloads( ( light ) => make( light ) , filename );
+    const wrap = Dom.el( "div" , { class: "chart" , children: [ host , actions ] } );
+    this.publishedLink( actions , wrap , this.slug( filename ) );
+    return wrap;
+  },
+
+  // The rectangles with a <title> child, in the SVG's own units.
+  tips( svg ) {
+    const out = [];
+    svg.querySelectorAll( "rect > title" ).forEach( ( title ) => {
+      const r = title.parentNode;
+      out.push( { x: Number( r.getAttribute( "x" ) ) , y: Number( r.getAttribute( "y" ) ) , w: Number( r.getAttribute( "width" ) ) , h: Number( r.getAttribute( "height" ) ) , text: title.textContent } );
+    } );
+    return out;
+  },
+
+  // The experiment's published copy, fetched once per experiment and
+  // revision; Report.publish clears it.
+  publishedCache: null,
+
+  published() {
+    if ( typeof Doc === "undefined" || !Doc.id || Doc.shareCredential ) return Promise.resolve( null );
+    const key = Doc.id;
+    if ( !this.publishedCache || this.publishedCache.key !== key ) {
+      this.publishedCache = { key: key , promise: Api.published( Doc.id ).catch( () => null ) };
+    }
+    return this.publishedCache.promise;
+  },
+
+  // A Link button, when the published copy has this figure: its permanent
+  // address, which anyone signed in can open, and which follows each Publish.
+  publishedLink( actions , wrap , name ) {
+    this.published().then( ( row ) => {
+      if ( !row || !row.figures.includes( name + ".png" ) && !row.figures.includes( name + ".svg" ) ) return;
+      const file = row.figures.includes( name + ".png" ) ? name + ".png" : name + ".svg";
+      const address = window.location.origin + Api.experimentPath( Doc.id ) + "/published/figures/" + file;
+      let box = null;
+      actions.appendChild( Ui.button( I18n.get( "charts.link" ) , "link-45deg" , () => {
+        if ( !box ) {
+          const code = Dom.el( "code" , { text: address } );
+          const note = row.revision !== Doc.revision ? I18n.get( "charts.link_stale" ) : I18n.get( "charts.link_note" );
+          box = Dom.el( "div" , { class: "link-box small mt-1" , children: [ code , Dom.el( "div" , { class: "text-body-secondary" , text: note } ) ] } );
+          wrap.appendChild( box );
+          Dom.copy( code );
+        } else {
+          box.remove();
+          box = null;
+        }
+      } , { small: true } ) );
+    } );
   },
 };
