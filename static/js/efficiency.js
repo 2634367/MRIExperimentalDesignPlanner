@@ -93,7 +93,9 @@ const Efficiency = {
   // and after as any response can reach, so its neighbours are on both sides. A phase's window runs
   // from its onset until its response stays within OVERLAP_LEVEL of its own
   // peak; another response is present while it is above that share of its
-  // own peak (by magnitude, so the undershoot counts). Per trace it sets:
+  // own peak (by magnitude, so the undershoot counts). A moment counts as
+  // shared only while this phase's own response is present too, so the
+  // seconds match the overlap the trial figure shades. Per trace it sets:
   //   window       { start, end, seconds }
   //   fromEarlier  { fraction, seconds }: any response that started earlier,
   //                this trial's earlier phases or any of the trial before
@@ -116,8 +118,10 @@ const Efficiency = {
       let early = 0;
       let late = 0;
       const shared = traces.map( () => 0 );
+      const self = { onset: start , duration: trace.duration };
       for ( let k = 0; k < steps; k += 1 ) {
         const x = start + ( k + 0.5 ) * dt;
+        if ( !present( self , x ) ) continue;
         if ( earlier.some( ( e ) => present( e , x ) ) ) early += 1;
         if ( next.some( ( e ) => present( e , x ) ) ) late += 1;
         traces.forEach( ( _ , j ) => {

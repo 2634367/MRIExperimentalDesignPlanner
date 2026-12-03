@@ -465,6 +465,10 @@ const own = ( j ) => curves.curves.find( ( c ) => c.j === j && c.r === 0 ).value
 check( "shading never stands above its own curve" , curves.fills.every( ( f ) => [ f.earlier , f.next ].every( ( fill ) => fill.every( ( v , k ) => Math.abs( v ) <= Math.abs( own( f.j )[ k ] ) + 1e-9 ) ) ) );
 check( "nothing is shaded before a response starts" , curves.fills.every( ( f ) => f.earlier.every( ( v , k ) => curves.t[ k ] > tight.traces[ f.j ].onset || v === 0 ) ) );
 check( "the answer's curve is shaded where the prompt overlaps it" , curves.fills[ 1 ].earlier.some( ( v ) => v !== 0 ) );
+const fine = run( "Efficiency.trialCurves( ovTight , ovDoc.hrf , 40 , 0.05 )" );
+const fineTraces = run( "ovTight.traces" );
+const shadedSeconds = ( fill ) => fill.filter( ( v ) => v !== 0 ).length * 0.05;
+check( "the numbers count only the time the shading shows" , fine.fills.every( ( f ) => Math.abs( shadedSeconds( f.earlier ) - fineTraces[ f.j ].fromEarlier.seconds ) <= 0.2 && Math.abs( shadedSeconds( f.next ) - fineTraces[ f.j ].intoNext.seconds ) <= 0.2 ) );
 
 if ( failures.length ) {
   console.log( failures.join( "\n" ) );
