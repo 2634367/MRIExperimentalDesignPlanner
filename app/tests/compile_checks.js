@@ -469,6 +469,10 @@ const fine = run( "Efficiency.trialCurves( ovTight , ovDoc.hrf , 40 , 0.05 )" );
 const fineTraces = run( "ovTight.traces" );
 const shadedSeconds = ( fill ) => fill.filter( ( v ) => v !== 0 ).length * 0.05;
 check( "the numbers count only the time the shading shows" , fine.fills.every( ( f ) => Math.abs( shadedSeconds( f.earlier ) - fineTraces[ f.j ].fromEarlier.seconds ) <= 0.2 && Math.abs( shadedSeconds( f.next ) - fineTraces[ f.j ].intoNext.seconds ) <= 0.2 ) );
+const cardFills = run( "Efficiency.responseFills( ovTight , ovDoc.hrf )" );
+const cardTraces = run( "ovTight.traces.map( ( x ) => x.values )" );
+check( "the response chart's shading stays under its curves" , cardFills.length === cardTraces.length * run( "ovTight.repeats" ) && cardFills.every( ( f ) => f.earlier.every( ( v , k ) => Math.abs( v ) <= Math.abs( cardTraces[ f.j ][ k ] ) + 1e-6 ) && f.next.every( ( v , k ) => Math.abs( v ) <= Math.abs( cardTraces[ f.j ][ k ] ) + 1e-6 ) ) );
+check( "the response chart shades some overlap, and none from before trial 1" , cardFills.some( ( f ) => f.earlier.some( ( v ) => v !== 0 ) ) && cardFills.filter( ( f ) => f.r === 0 && f.j === 0 ).every( ( f ) => f.earlier.every( ( v ) => v === 0 ) ) );
 
 if ( failures.length ) {
   console.log( failures.join( "\n" ) );

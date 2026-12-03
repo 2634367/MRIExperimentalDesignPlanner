@@ -378,11 +378,21 @@ const Trials = {
       bands: [].concat( ...result.traces.map( ( x , i ) => x.windows.map( ( w ) => ( { x0: w[ 0 ] , x1: w[ 1 ] , series: i , opacity: 0.13 } ) ) ) ),
       markers: result.traces.map( ( x , i ) => ( { x: x.peakTime , y: x.values[ Math.round( x.peakTime * 10 ) ] , series: i , label: Tables.f( x.peakTime , 1 ) + " s" } ) ),
       vlines: vlines,
+      // The time each response shares with earlier ones and with later
+      // trials', shaded as on the trial figure.
+      areas: [].concat( ...Efficiency.responseFills( result , doc.hrf ).map( ( f ) => [
+        { values: f.earlier , color: { light: Figures.SHADE.light.earlier , dark: Figures.SHADE.dark.earlier } , series: f.j },
+        { values: f.next , color: { light: Figures.SHADE.light.next , dark: Figures.SHADE.dark.next } , series: f.j },
+      ] ) ).filter( ( a ) => a.values.some( ( v ) => v !== 0 ) ),
+      keys: [
+        { label: Ui.t( "figures.hrf_earlier" ) , color: { light: Figures.SHADE.light.earlier , dark: Figures.SHADE.dark.earlier } },
+        { label: Ui.t( "figures.hrf_next" ) , color: { light: Figures.SHADE.light.next , dark: Figures.SHADE.dark.next } },
+      ],
       // Trial 1 and the start of the next, so its responses peak in view.
       buttons: [ { text: Ui.t( "trials.resp_one_trial" ) , icon: "crop" , run: ( view ) => { view.x0 = 0; view.x1 = result.period + doc.hrf.peak_delay; } } ],
     } );
     body.appendChild( plot.element );
-    body.appendChild( Charts.downloads( ( light ) => plot.svg( light ) , "responses-" + ( tt.name || tt.id ) ) );
+    body.appendChild( Charts.downloads( ( light ) => plot.svg( light , true ) , "responses-" + ( tt.name || tt.id ) ) );
     body.appendChild( Ui.muted( Ui.t( "trials.responses_caption" ) , "mt-2" ) );
     const colors = Charts.palette().series;
     const table = {

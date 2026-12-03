@@ -66,8 +66,11 @@ const Charts = {
   // spec: { key, height, t[], series[{ label, values[], color?, width?, dash? }],
   //         bands[{ x0, x1, series? }], vlines[{ x, label?, series?, color?, dash?, row? }],
   //         markers[{ x, y, label?, series? }], xLabel, zoom (bool),
+  //         areas[{ values[], color{ light, dark }, opacity?, series? }] (filled
+  //         between 0 and values, under the curves),
+  //         keys[{ label, color{ light, dark }, opacity? }] (legend swatches for areas),
   //         buttons[{ text, icon, run(view) }], light (bool), width?, hideKey? }
-  // Returns { element, svg(), shown(i), setShown(i, on), onChange(fn) } --
+  // Returns { element, svg(light, visible), shown(i), setShown(i, on), onChange(fn) } --
   // svg() draws a fresh copy for export, without the curves hidden on screen.
   linePlot( spec ) {
     const wrap = Dom.el( "div" , { class: "chart" } );
@@ -184,6 +187,13 @@ const Charts = {
     if ( spec.series.length > 1 || spec.legend ) {
       const legend = this.legend( spec.series , this.palette( spec.light ) , hidden , ( i ) => setShown( i , hidden.has( i ) ) );
       listeners.push( legend.sync );
+      const pal = this.palette( spec.light );
+      ( spec.keys || [] ).forEach( ( k ) => {
+        const swatch = Dom.el( "span" , { class: "swatch" } );
+        swatch.style.background = this.tone( k.color , pal );
+        swatch.style.opacity = k.opacity || 0.4;
+        legend.appendChild( Dom.el( "span" , { class: "chart-legend-item" , children: [ swatch , Dom.el( "span" , { text: k.label } ) ] } ) );
+      } );
       wrap.appendChild( legend );
     }
     // Drawn once attached (it needs a width), and again when that changes.
@@ -200,7 +210,9 @@ const Charts = {
       shown: ( i ) => !hidden.has( i ),
       setShown: setShown,
       onChange: ( fn ) => listeners.push( fn ),
-      svg: ( light ) => this.drawLines( Object.assign( {} , spec , { light: light } ) , { x0: full[ 0 ] , x1: full[ 1 ] } , spec.width || 900 , this.palette( light ) , true ).svg,
+      // svg( light , true ) keeps the time window shown on screen (zoom, pan,
+      // a view button); without it the copy spans the whole time axis.
+      svg: ( light , visible ) => this.drawLines( Object.assign( {} , spec , { light: light } ) , visible ? { x0: view.x0 , x1: view.x1 } : { x0: full[ 0 ] , x1: full[ 1 ] } , spec.width || 900 , this.palette( light ) , true ).svg,
     };
   },
 
@@ -227,11 +239,16 @@ const Charts = {
     return box;
   },
 
+  // A { light, dark } colour pair in the palette being drawn.
+  tone( color , pal ) {
+    return color && typeof color === "object" ? color[ pal === this.LIGHT ? "light" : "dark" ] : color;
+  },
+
   drawLines( spec , view , width , pal , exporting ) {
     const height = spec.height || 260;
     const hidden = spec.hidden || new Set();
     const shown = ( i ) => i == null || !hidden.has( i );
-    const legendRows = exporting && spec.series.length - hidden.size > 1 ? 1 : 0;
+    const legendRows = exporting && ( spec.series.length - hidden.size > 1 || ( spec.keys || [] ).length ) ? 1 : 0;
     const pad = { left: 52 , right: 16 , top: 14 , bottom: 34 + legendRows * 20 };
     const svg = this.svg( width , height , pal );
     if ( spec.title && exporting ) {
@@ -287,6 +304,23 @@ const Charts = {
       this.node( "line" , { x1: X( v.x ) , x2: X( v.x ) , y1: pad.top , y2: pad.top + ph , stroke: vc || pal.axis , "stroke-dasharray": v.dash || "4 3" , "stroke-width": 1 } , plot );
       if ( v.label ) this.text( plot , X( v.x ) + 4 , pad.top + 12 + ( v.row || 0 ) * 13 , v.label , { fill: vc || pal.muted , "font-size": 10 } );
     } );
+    ( spec.areas || [] ).forEach( ( a ) => {
+      if ( !shown( a.series ) ) return;
+      const visible = [];
+      t.forEach( ( x , k ) => { if ( x >= view.x0 - 1 && x <= view.x1 + 1 && a.values[ k ] !== 0 ) visible.push( k ); } );
+      // One polygon per unbroken run of non-zero values, closed down to 0.
+      let run = [];
+      const flush = () => {
+        if ( run.length > 1 ) {
+          const pts = run.map( ( k ) => X( t[ k ] ).toFixed( 1 ) + "," + Y( a.values[ k ] ).toFixed( 1 ) );
+          pts.push( X( t[ run[ run.length - 1 ] ] ).toFixed( 1 ) + "," + Y( 0 ).toFixed( 1 ) , X( t[ run[ 0 ] ] ).toFixed( 1 ) + "," + Y( 0 ).toFixed( 1 ) );
+          this.node( "polygon" , { points: pts.join( " " ) , fill: this.tone( a.color , pal ) , "fill-opacity": a.opacity || 0.4 } , plot );
+        }
+        run = [];
+      };
+      visible.forEach( ( k , n ) => { if ( n && k !== visible[ n - 1 ] + 1 ) flush(); run.push( k ); } );
+      flush();
+    } );
     spec.series.forEach( ( s , i ) => {
       if ( !shown( i ) ) return;
       // At most ~2 points per pixel: a long run stays light to draw.
@@ -312,6 +346,11 @@ const Charts = {
         const label = this.text( svg , x + 14 , height - 7 , s.label , { fill: pal.text } );
         x += 24 + s.label.length * 6.2;
         return label;
+      } );
+      ( spec.keys || [] ).forEach( ( k ) => {
+        this.node( "rect" , { x: x , y: height - 16 , width: 10 , height: 10 , rx: 2 , fill: this.tone( k.color , pal ) , "fill-opacity": k.opacity || 0.4 } , svg );
+        this.text( svg , x + 14 , height - 7 , k.label , { fill: pal.text } );
+        x += 24 + k.label.length * 6.2;
       } );
     }
     const cursor = this.node( "line" , { y1: pad.top , y2: pad.top + ph , stroke: pal.text , "stroke-opacity": 0.35 , visibility: "hidden" } , svg );

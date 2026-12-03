@@ -180,24 +180,48 @@ const Efficiency = {
     } ).filter( ( c ) => c.values.some( ( v ) => Math.abs( v ) > 1e-4 ) );
     const fills = traces.map( ( trace , i ) => {
       const self = instances.find( ( e ) => e.j === i && e.r === 0 );
-      const start = trace.onset;
-      const end = start + this.reach( trace , p );
-      const others = instances.filter( ( e ) => e !== self );
-      const earlier = others.filter( ( e ) => e.r < 0 || ( e.r === 0 && e.onset < start ) || ( e.r === 0 && e.onset === start && e.j < i ) );
-      const next = others.filter( ( e ) => e.r > 0 );
-      const part = ( group , x , v ) => {
-        if ( x < start || x > end || !this.present( self , x , p ) ) return 0;
-        let best = 0;
-        group.forEach( ( e ) => { if ( this.present( e , x , p ) ) best = Math.max( best , Math.abs( share( e , x ) ) ); } );
-        return Math.sign( v ) * Math.min( Math.abs( v ) , best );
-      };
-      return {
-        j: i ,
-        earlier: t.map( ( x ) => part( earlier , x , share( self , x ) ) ),
-        next: t.map( ( x ) => part( next , x , share( self , x ) ) ),
-      };
+      return Object.assign( { j: i } , this.shading( instances , self , p , t ) );
     } );
     return { t: t , curves: curves , fills: fills };
+  },
+
+  // The part of one instance's response shared with responses that started
+  // before it (earlier[]) and with those of later trials (next[]), at each
+  // time in t, as a signed share of its own peak: zero where this response or
+  // every other in the group is below OVERLAP_LEVEL, else the smaller of the
+  // two magnitudes, signed like this response. The same test as overlap().
+  shading( instances , self , p , t ) {
+    const start = self.onset;
+    const end = start + this.reach( self , p );
+    const share = ( e , x ) => x > e.onset ? Hrf.boxcar( x , e.onset , e.duration , p ) / Hrf.peak( e.duration , p ) : 0;
+    const others = instances.filter( ( e ) => e !== self );
+    const earlier = others.filter( ( e ) => e.r < self.r || ( e.r === self.r && ( e.onset < start || ( e.onset === start && e.j < self.j ) ) ) );
+    const next = others.filter( ( e ) => e.r > self.r );
+    const part = ( group , x ) => {
+      if ( x < start || x > end || !this.present( self , x , p ) ) return 0;
+      let best = 0;
+      group.forEach( ( e ) => { if ( this.present( e , x , p ) ) best = Math.max( best , Math.abs( share( e , x ) ) ); } );
+      const v = share( self , x );
+      return Math.sign( v ) * Math.min( Math.abs( v ) , best );
+    };
+    return { earlier: t.map( ( x ) => part( earlier , x ) ) , next: t.map( ( x ) => part( next , x ) ) };
+  },
+
+  // Shading for the Predicted Response chart: every instance it draws (trial
+  // r = 0 .. repeats - 1, starting from rest, so trial 1 has no trial before
+  // it), compared only with the other instances drawn, on result.t and in the
+  // chart's units (the response itself, not a share of its peak).
+  //   [{ j, r, earlier[], next[] }]
+  responseFills( result , p ) {
+    const instances = [];
+    for ( let r = 0; r < result.repeats; r += 1 ) result.traces.forEach( ( trace , j ) => {
+      instances.push( { j: j , r: r , onset: trace.onset + r * result.period , duration: trace.duration } );
+    } );
+    return instances.map( ( e ) => {
+      const scale = Hrf.peak( e.duration , p );
+      const s = this.shading( instances , e , p , result.t );
+      return { j: e.j , r: e.r , earlier: s.earlier.map( ( v ) => v * scale ) , next: s.next.map( ( v ) => v * scale ) };
+    } );
   },
 
   // -- one run ---------------------------------------------------------------

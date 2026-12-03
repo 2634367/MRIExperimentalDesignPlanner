@@ -18,7 +18,7 @@ const HrfView = {
     let plot = null;
     const drawPlot = () => {
       plot = this.plot( draft );
-      plotCol.replaceChildren( plot.element , caption , Charts.downloads( ( light ) => plot.svg( light ) , "hrf" ) );
+      plotCol.replaceChildren( plot.element , caption , Charts.downloads( ( light ) => plot.svg( light , true ) , "hrf" ) );
       const marks = Hrf.landmarks( draft );
       caption.textContent = Ui.t( "hrf.caption" ).replace( "{peak}" , marks.peak.t.toFixed( 1 ) ).replace( "{trough}" , marks.trough.t.toFixed( 1 ) )
         .replace( "{ratio}" , draft.undershoot_ratio ).replace( "{span}" , draft.span );

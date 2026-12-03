@@ -189,7 +189,7 @@ const Runs = {
       Dom.el( "span" , { class: "small text-body-secondary" , text: Ui.t( "efficiency.seed" ) } ),
       seedInput,
       Ui.button( Ui.t( "efficiency.redraw" ) , "shuffle" , () => { this.seeds[ run.id ] = Compile.newSeed(); Designer.repaint( this.name ); } , { small: true } ),
-      Charts.downloads( ( light ) => plot.svg( light ) , "efficiency-" + ( run.name || run.id ) ),
+      Charts.downloads( ( light ) => plot.svg( light , true ) , "efficiency-" + ( run.name || run.id ) ),
     ] } ) );
     body.appendChild( Ui.heading( Ui.t( "efficiency.contrasts" ) , 4 , "mt-3" ) );
     body.appendChild( Tables.view( Tables.efficiency( result , run ) ) );
