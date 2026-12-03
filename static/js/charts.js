@@ -476,85 +476,64 @@ const Charts = {
 
   // Download buttons for a figure. make(light) returns a fresh <svg>; the
   // download is always drawn in the light palette, whatever the page shows.
-  downloads( make , filename ) {
+  // With address(file), the buttons are links to the server's copy of the
+  // figure (app/routes/figures.py): a click still downloads what is drawn
+  // here, but the browser's own menu on them gives the real address (Open
+  // link in new tab, Copy link address), which shows the figure in the tab.
+  downloads( make , filename , address ) {
     const name = this.slug( filename );
+    const svg = () => Ui.download( name + ".svg" , new Blob( [ this.serialize( make( true ) ) ] , { type: "image/svg+xml" } ) );
+    const png = async () => {
+      try {
+        Ui.download( name + ".png" , await this.png( make( true ) ) );
+      } catch ( error ) {
+        Dom.toast( I18n.get( "charts.png_failed" ) , "error" );
+      }
+    };
+    const item = ( text , icon , file , save ) => {
+      const href = address ? address( file ) : "";
+      if ( !href ) return Ui.button( text , icon , save , { small: true } );
+      const link = Dom.el( "a" , { class: "btn btn-outline-secondary btn-sm" , attrs: { href: href , download: file } } );
+      link.appendChild( Dom.el( "i" , { class: "bi bi-" + icon , attrs: { "aria-hidden": "true" } } ) );
+      link.appendChild( Dom.el( "span" , { class: "ms-1" , text: text } ) );
+      // A plain click downloads this drawing; a modified or middle click,
+      // and the context menu, are the browser's own.
+      link.addEventListener( "click" , ( event ) => {
+        if ( event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ) return;
+        event.preventDefault();
+        save();
+      } );
+      return link;
+    };
     return Dom.el( "div" , { class: "row-actions chart-downloads" , children: [
-      Ui.button( I18n.get( "charts.download_svg" ) , "filetype-svg" , () => {
-        Ui.download( name + ".svg" , new Blob( [ this.serialize( make( true ) ) ] , { type: "image/svg+xml" } ) );
-      } , { small: true } ),
-      Ui.button( I18n.get( "charts.download_png" ) , "file-image" , async () => {
-        try {
-          Ui.download( name + ".png" , await this.png( make( true ) ) );
-        } catch ( error ) {
-          Dom.toast( I18n.get( "charts.png_failed" ) , "error" );
-        }
-      } , { small: true } ),
+      item( I18n.get( "charts.download_svg" ) , "filetype-svg" , name + ".svg" , svg ),
+      item( I18n.get( "charts.download_png" ) , "file-image" , name + ".png" , png ),
     ] } );
   },
 
   // A static figure (an <svg> built by make(light, width)) with its
-  // downloads. It is shown as an <img> whose address is the server's copy of
-  // the figure (app/routes/figures.py), so the browser's own menu gives out a
-  // real link: Open image in new tab, Copy image, Save image as. That copy is
-  // the light one at the figure's own width, as the downloads are, scaled
-  // down to fit. The <title> tooltips an <img> would lose come back by
-  // hit-test.
+  // downloads. On screen it is drawn at the width there is; the download at
+  // the figure's own width. The light copy is sent to the server whenever it
+  // changes, so the download buttons' addresses stay current.
   figure( make , filename ) {
-    const name = this.slug( filename );
     const host = Dom.el( "div" , { class: "chart-host chart-figure" } );
-    const img = Dom.el( "img" , { class: "chart-img" , attrs: { alt: filename || "" , draggable: "true" } } );
-    host.appendChild( img );
-    const svg = make( true );
-    const text = this.serialize( svg );
-    const tips = this.tips( svg );
-    img.width = Number( svg.getAttribute( "width" ) );
-    img.height = Number( svg.getAttribute( "height" ) );
-    let local = "";
-    const showLocal = () => {
-      if ( !local ) local = URL.createObjectURL( new Blob( [ text ] , { type: "image/svg+xml" } ) );
-      if ( img.src !== local ) img.src = local;
+    let lastWidth = 0;
+    const draw = () => {
+      lastWidth = host.clientWidth;
+      host.replaceChildren( make( false , lastWidth || undefined ) );
     };
-    const showRemote = ( address ) => {
-      img.src = address;
-      if ( local ) {
-        URL.revokeObjectURL( local );
-        local = "";
+    // A width of 0 is a screen going away, maybe with its document.
+    new ResizeObserver( () => { if ( host.clientWidth > 0 && Math.abs( host.clientWidth - lastWidth ) >= 2 ) draw(); } ).observe( host );
+    draw();
+    if ( this.canSync() ) {
+      try {
+        const svg = make( true );
+        this.syncOne( this.slug( filename ) , svg , this.serialize( svg ) );
+      } catch ( error ) {
+        console.error( error );
       }
-    };
-    // No server copy yet, or it could not be fetched: draw it here.
-    img.addEventListener( "error" , () => { if ( !img.src.startsWith( "blob:" ) ) showLocal(); } );
-    const address = this.figureAddress( name + ".svg" );
-    if ( !address ) {
-      showLocal();
-    } else if ( !this.canSync() ) {
-      showRemote( address );
-    } else {
-      this.syncOne( name , svg , text ).then( ( hash ) => {
-        if ( hash ) showRemote( address + "?v=" + hash.slice( 0 , 12 ) );
-        else showLocal();
-      } );
-      if ( !img.getAttribute( "src" ) ) showLocal();
     }
-    img.addEventListener( "mousemove" , ( event ) => {
-      const box = img.getBoundingClientRect();
-      const x = ( event.clientX - box.left ) * ( img.width / ( box.width || 1 ) );
-      const y = ( event.clientY - box.top ) * ( img.height / ( box.height || 1 ) );
-      let hit = "";
-      for ( const t of tips ) if ( x >= t.x && x <= t.x + t.w && y >= t.y && y <= t.y + t.h ) hit = t.text;
-      if ( img.title !== hit ) img.title = hit;
-    } );
-    const actions = this.downloads( ( light ) => make( light ) , filename );
-    return Dom.el( "div" , { class: "chart" , children: [ host , actions ] } );
-  },
-
-  // The rectangles with a <title> child, in the SVG's own units.
-  tips( svg ) {
-    const out = [];
-    svg.querySelectorAll( "rect > title" ).forEach( ( title ) => {
-      const r = title.parentNode;
-      out.push( { x: Number( r.getAttribute( "x" ) ) , y: Number( r.getAttribute( "y" ) ) , w: Number( r.getAttribute( "width" ) ) , h: Number( r.getAttribute( "height" ) ) , text: title.textContent } );
-    } );
-    return out;
+    return Dom.el( "div" , { class: "chart" , children: [ host , this.downloads( ( light ) => make( light ) , filename , ( file ) => this.figureAddress( file ) ) ] } );
   },
 
   // -- the server's copy of each figure ------------------------------------

@@ -2,8 +2,8 @@
 
 The editor sends a figure whenever it draws a changed one; anyone who can open
 the experiment, and anyone holding one of its share links, can fetch it by
-name. These are the addresses the app's own <img> tags use, so the browser's
-right-click menu gives them out.
+name. These are the addresses of each figure's SVG and PNG download links, so
+the browser's right-click menu gives them out.
 """
 from __future__ import annotations
 

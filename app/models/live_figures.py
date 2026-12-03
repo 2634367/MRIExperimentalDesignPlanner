@@ -1,9 +1,9 @@
 """Each experiment's figures as they are now, at addresses that do not change:
-right-click a figure in the app and Open image in new tab or Copy image, or
-paste the address into a wiki page or a chat.
+right-click a figure's SVG or PNG button in the app and Open link in new tab
+or Copy link address, and paste it into a wiki page or a chat.
 
 Only the browser can draw a figure, so the editor sends each one when it
-changes (static/js/charts.js, Charts.sync) and these files are its latest
+changes (static/js/charts.js, Charts.syncOne) and these files are its latest
 copy. A design changed only through the API catches up the next time someone
 opens it in the app.
 

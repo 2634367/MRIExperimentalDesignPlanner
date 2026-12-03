@@ -234,7 +234,6 @@ details.ed-section:not([open]) > summary.ed-section-head { border-bottom: 0; }
 .chart-host svg { display: block; width: 100%; height: auto; border-radius: var(--app-radius); }
 .chart-figure { overflow-x: auto; }
 .chart-figure svg { width: auto; max-width: none; }
-.chart-figure .chart-img { display: block; max-width: 100%; height: auto; border-radius: var(--app-radius); background: #fff; user-select: auto; }
 .chart-tools { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; margin-bottom: 0.35rem; }
 .chart-readout { min-height: 1.3rem; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chart-zoom { width: 160px; }
