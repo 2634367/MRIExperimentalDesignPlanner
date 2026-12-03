@@ -457,6 +457,14 @@ check( "overlap fractions are shares" , fractions.every( ( f ) => f >= 0 && f <=
 check( "a longer gap after the trial shares less with the next" , loose.traces[ 1 ].intoNext.fraction < tight.traces[ 1 ].intoNext.fraction );
 check( "the answer shares more with earlier than the prompt, once trials are apart" , loose.traces[ 1 ].fromEarlier.fraction > loose.traces[ 0 ].fromEarlier.fraction );
 check( "the answer's window is shared with the prompt" , loose.traces[ 1 ].shared[ 0 ] > 0.3 );
+run( "var ovShort = Efficiency.trial( ovDoc , { id: 's' , name: 's' , phases: [ ovPhase( 'flash' , 1 , true ) , ovPhase( 'iti' , 1 , false ) ] } , 2 );" );
+check( "a short trial counts every later trial its response reaches" , run( "Efficiency.neighbours( ovShort.traces , ovShort.period , ovDoc.hrf ).some( ( e ) => e.r >= 3 )" ) );
+check( "a short trial shares most of its response with later trials" , run( "ovShort.traces[ 0 ].intoNext.fraction > 0.5" ) );
+const curves = run( "var ovView = Math.max( ...ovShort.traces.map( ( x ) => x.window.end ) ); var ovTight = Efficiency.trial( ovDoc , ovType( 1 ) , 2 ); Efficiency.trialCurves( ovTight , ovDoc.hrf , 20 , 0.1 )" );
+const own = ( j ) => curves.curves.find( ( c ) => c.j === j && c.r === 0 ).values;
+check( "shading never stands above its own curve" , curves.fills.every( ( f ) => [ f.earlier , f.next ].every( ( fill ) => fill.every( ( v , k ) => Math.abs( v ) <= Math.abs( own( f.j )[ k ] ) + 1e-9 ) ) ) );
+check( "nothing is shaded before a response starts" , curves.fills.every( ( f ) => f.earlier.every( ( v , k ) => curves.t[ k ] > tight.traces[ f.j ].onset || v === 0 ) ) );
+check( "the answer's curve is shaded where the prompt overlaps it" , curves.fills[ 1 ].earlier.some( ( v ) => v !== 0 ) );
 
 if ( failures.length ) {
   console.log( failures.join( "\n" ) );

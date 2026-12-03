@@ -204,11 +204,18 @@ const Figures = {
     const labels = 52 + screenHeight + 16;
     const axis = labels + 46;
     const bar = axis + 38;
-    const h = bar + 40 + 62;
+    // With modelled phases, the strip shares its time scale with their
+    // predicted responses drawn underneath, out to where the last one settles.
+    const response = tt.phases.some( ( phase ) => phase.modelled ) ? Efficiency.trial( doc , tt ) : null;
+    const total = parts.reduce( ( s , p ) => s + p.seconds , 0 );
+    const view = response ? Math.max( total , ...response.traces.map( ( x ) => x.window.end ) ) * 1.06 : total;
+    const panel = bar + 62 + 34;
+    const rows = panel + this.HRF_HEIGHT + 26;
+    const h = response ? rows + 18 * ( response.traces.length + 1 ) + 6 : bar + 40 + 62;
     const svg = Charts.svg( w , h , pal );
     const hatch = this.hatch( svg , pal );
     const span = Timing.trial( doc , tt );
-    this.title( svg , pal , tt.name || I18n.get( "trials.unnamed" ) , I18n.get( "figures.trial_sub" ).replace( "{span}" , Timing.describe( span ) ) );
+    this.title( svg , pal , tt.name || I18n.get( "trials.unnamed" ) , I18n.get( response ? "figures.trial_sub_hrf" : "figures.trial_sub" ).replace( "{span}" , Timing.describe( span ) ) );
 
     const screens = this.screens( doc , tt );
     const fit = ( text , size ) => String( text ).slice( 0 , Math.max( 4 , Math.floor( slot / size ) ) );
@@ -237,16 +244,119 @@ const Figures = {
       Charts.text( svg , x , axis + 14 , I18n.get( "figures.onset" ).replace( "{t}" , Charts.number( Math.round( t * 100 ) / 100 ) ) , { "text-anchor": anchor , fill: pal.text , "font-size": 10 } );
     } );
 
-    const placed = this.strip( svg , pal , hatch , 16 , bar , w - 32 , 40 , parts );
+    const full = w - 32;
+    const X = ( t ) => 16 + ( t / ( view || 1 ) ) * full;
+    const placed = this.strip( svg , pal , hatch , 16 , bar , X( total ) - 16 , 40 , parts );
     placed.forEach( ( p ) => {
       Charts.node( "line" , { x1: p.x0 , x2: p.x0 , y1: bar - 5 , y2: bar + 44 , stroke: pal.axis , "stroke-width": 0.8 } , svg );
       if ( p.part.phase.modelled ) Charts.text( svg , p.x0 + 3 , bar + 56 , "◆ " + I18n.get( "figures.modelled" ) , { fill: pal.series[ 0 ] , "font-size": 9.5 } );
     } );
-    this.ruler( svg , pal , 16 , bar + 62 - 2 , w - 32 , parts.reduce( ( s , p ) => s + p.seconds , 0 ) );
+    if ( response ) this.nextTrials( svg , pal , hatch , parts , total , view , X , bar , panel );
+    this.ruler( svg , pal , 16 , bar + 62 - 2 , full , view );
+    if ( response ) this.hrfPanel( svg , pal , doc , response , view , X , panel , rows );
     if ( this.picturesNeeded( doc ).some( ( sha ) => this.pictures[ sha ] === undefined ) ) {
       this.load( doc ).then( ( fresh ) => { if ( fresh ) Designer.repaint( Nav.current() ); } );
     }
     return svg;
+  },
+
+  // -- predicted responses under a trial ---------------------------------------
+
+  HRF_HEIGHT: 140,
+  // Shading for the time a response shares with earlier ones and with later
+  // trials', distinct from the series colours the curves use.
+  SHADE: { light: { earlier: "#e8a317" , next: "#c2185b" } , dark: { earlier: "#f0b93a" , next: "#ec5f95" } },
+
+  // The trials after this one, ghosted, from the end of the strip to the end
+  // of the view, with a dashed line at each trial boundary down to the panel.
+  nextTrials( svg , pal , hatch , parts , total , view , X , bar , panel ) {
+    if ( !( total > 0 ) ) return;
+    const defs = Charts.node( "defs" , {} , svg );
+    const id = "clip" + Math.random().toString( 36 ).slice( 2 , 8 );
+    const clip = Charts.node( "clipPath" , { id: id } , defs );
+    Charts.node( "rect" , { x: X( total ) , y: bar - 20 , width: Math.max( 0 , X( view ) - X( total ) + 1 ) , height: 64 } , clip );
+    const group = Charts.node( "g" , { "clip-path": "url(#" + id + ")" } , svg );
+    const ghost = parts.map( ( p ) => Object.assign( {} , p , { muted: true , label: "" , short: "" , sub: "" } ) );
+    const width = X( total ) - X( 0 );
+    for ( let r = 1; r * total < view - 1e-9; r += 1 ) {
+      this.strip( group , pal , hatch , X( r * total ) , bar , width , 40 , ghost );
+      const x0 = X( r * total );
+      if ( X( view ) - x0 > 70 ) Charts.text( svg , x0 + 4 , bar - 8 , I18n.get( r === 1 ? "figures.next_trial" : "figures.later_trial" ) , { fill: pal.muted , "font-size": 10 } );
+    }
+    for ( let r = 1; r * total < view - 1e-9; r += 1 ) {
+      Charts.node( "line" , { x1: X( r * total ) , x2: X( r * total ) , y1: bar - 18 , y2: panel + this.HRF_HEIGHT , stroke: pal.text , "stroke-width": 1 , "stroke-dasharray": "4 3" , "stroke-opacity": 0.6 } , svg );
+    }
+  },
+
+  // Each modelled phase's predicted response as a share of its own peak, on
+  // the strip's time scale: this trial's solid, the trials before and after
+  // dashed, the time it shares with earlier and later responses shaded, and
+  // a line of numbers per phase underneath.
+  hrfPanel( svg , pal , doc , response , view , X , top , rows ) {
+    const p = doc.hrf;
+    const height = this.HRF_HEIGHT;
+    const shade = this.SHADE[ pal === Charts.LIGHT ? "light" : "dark" ];
+    const curves = Efficiency.trialCurves( response , p , view , Math.max( 0.02 , view / 800 ) );
+    const t = curves.t;
+    let lo = -0.1;
+    curves.curves.forEach( ( c ) => c.values.forEach( ( v ) => { if ( v < lo ) lo = v; } ) );
+    lo = Math.min( -0.1 , Math.floor( lo * 10 ) / 10 );
+    const hi = 1.05;
+    const Y = ( v ) => top + 8 + ( hi - v ) / ( hi - lo ) * ( height - 8 );
+    const colour = ( j ) => pal.series[ j % pal.series.length ];
+    const line = ( values ) => values.map( ( v , k ) => X( t[ k ] ).toFixed( 1 ) + "," + Y( v ).toFixed( 1 ) ).join( " " );
+    const area = ( values ) => line( values ) + " " + X( t[ t.length - 1 ] ).toFixed( 1 ) + "," + Y( 0 ).toFixed( 1 ) + " " + X( t[ 0 ] ).toFixed( 1 ) + "," + Y( 0 ).toFixed( 1 );
+    const left = X( 0 );
+    const right = X( view );
+
+    // This trial's phase boundaries, faint, so each curve can be read against its phase.
+    response.starts.concat( [ response.period ] ).forEach( ( s ) => {
+      if ( s > 0 && s < view ) Charts.node( "line" , { x1: X( s ) , x2: X( s ) , y1: top , y2: top + height , stroke: pal.grid } , svg );
+    } );
+    Charts.node( "line" , { x1: left , x2: right , y1: Y( 0 ) , y2: Y( 0 ) , stroke: pal.axis } , svg );
+    Charts.node( "line" , { x1: left , x2: right , y1: Y( 1 ) , y2: Y( 1 ) , stroke: pal.grid } , svg );
+    const level = Efficiency.OVERLAP_LEVEL;
+    Charts.node( "line" , { x1: left , x2: right , y1: Y( level ) , y2: Y( level ) , stroke: pal.muted , "stroke-dasharray": "2 3" , "stroke-width": 0.8 } , svg );
+    Charts.text( svg , right , Y( level ) - 3 , I18n.get( "figures.hrf_level" ).replace( "{level}" , Math.round( level * 100 ) ) , { "text-anchor": "end" , fill: pal.muted , "font-size": 9 } );
+    Charts.text( svg , left + 2 , Y( 1 ) - 3 , I18n.get( "figures.hrf_axis" ) , { fill: pal.muted , "font-size": 9.5 } );
+
+    curves.fills.forEach( ( f ) => {
+      if ( f.earlier.some( ( v ) => v !== 0 ) ) Charts.node( "polygon" , { points: area( f.earlier ) , fill: shade.earlier , "fill-opacity": 0.4 } , svg );
+      if ( f.next.some( ( v ) => v !== 0 ) ) Charts.node( "polygon" , { points: area( f.next ) , fill: shade.next , "fill-opacity": 0.4 } , svg );
+    } );
+    curves.curves.filter( ( c ) => c.r !== 0 ).forEach( ( c ) => {
+      Charts.node( "polyline" , { points: line( c.values ) , fill: "none" , stroke: colour( c.j ) , "stroke-width": 1.2 , "stroke-dasharray": "4 3" , "stroke-opacity": 0.55 } , svg );
+    } );
+    curves.curves.filter( ( c ) => c.r === 0 ).forEach( ( c ) => {
+      Charts.node( "polyline" , { points: line( c.values ) , fill: "none" , stroke: colour( c.j ) , "stroke-width": 2 } , svg );
+    } );
+    // Where each response settles back within the level, for good.
+    response.traces.forEach( ( trace , j ) => {
+      const x = X( trace.window.end );
+      Charts.node( "line" , { x1: x , x2: x , y1: Y( 0 ) - 7 , y2: Y( 0 ) + 7 , stroke: colour( j ) , "stroke-width": 1.5 } , svg );
+    } );
+
+    // The key to the shading, then one line of numbers per modelled phase.
+    const pct = ( f ) => Charts.number( Math.round( f * 1000 ) / 10 );
+    const sec = ( x ) => Charts.number( Math.round( x * 10 ) / 10 );
+    const swatch = ( x , y , fill , opacity ) => Charts.node( "rect" , { x: x , y: y - 9 , width: 10 , height: 10 , rx: 2 , fill: fill , "fill-opacity": opacity } , svg );
+    let x = 16;
+    [ [ shade.earlier , "figures.hrf_earlier" ] , [ shade.next , "figures.hrf_next" ] ].forEach( ( [ fill , key ] ) => {
+      swatch( x , rows , fill , 0.4 );
+      const text = I18n.get( key );
+      Charts.text( svg , x + 14 , rows , text , { fill: pal.muted , "font-size": 10 } );
+      x += 14 + text.length * 5.6 + 18;
+    } );
+    Charts.text( svg , x , rows , I18n.get( "figures.hrf_dashed" ) , { fill: pal.muted , "font-size": 10 } );
+    response.traces.forEach( ( trace , j ) => {
+      const y = rows + 18 * ( j + 1 );
+      swatch( 16 , y , colour( j ) , 1 );
+      Charts.text( svg , 30 , y , I18n.get( "figures.hrf_row" )
+        .replace( "{phase}" , trace.label )
+        .replace( "{window}" , sec( trace.window.seconds ) )
+        .replace( "{earlier}" , pct( trace.fromEarlier.fraction ) ).replace( "{es}" , sec( trace.fromEarlier.seconds ) )
+        .replace( "{next}" , pct( trace.intoNext.fraction ) ).replace( "{ns}" , sec( trace.intoNext.seconds ) ) , { fill: pal.text , "font-size": 10.5 } );
+    } );
   },
 
   // -- a run ---------------------------------------------------------------

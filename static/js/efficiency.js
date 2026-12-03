@@ -89,31 +89,26 @@ const Efficiency = {
   },
 
   // How long each modelled phase's response shares the scanner with others.
-  // The trial sits between a copy before it and a copy after it (onsets one
-  // period apart), so its neighbours are on both sides. A phase's window runs
+  // The trial sits among copies of itself, one period apart, as many before
+  // and after as any response can reach, so its neighbours are on both sides. A phase's window runs
   // from its onset until its response stays within OVERLAP_LEVEL of its own
   // peak; another response is present while it is above that share of its
   // own peak (by magnitude, so the undershoot counts). Per trace it sets:
   //   window       { start, end, seconds }
   //   fromEarlier  { fraction, seconds }: any response that started earlier,
   //                this trial's earlier phases or any of the trial before
-  //   intoNext     { fraction, seconds }: any response of the next trial
+  //   intoNext     { fraction, seconds }: any response of a later trial
   //   shared[j]    fraction of the window modelled phase j (another instance
   //                of it, from any of the three trials) is present
   OVERLAP_LEVEL: 0.1,
   OVERLAP_DT: 0.05,
   overlap( traces , period , p ) {
-    const level = this.OVERLAP_LEVEL;
     const dt = this.OVERLAP_DT;
-    const instances = [];
-    [ -1 , 0 , 1 ].forEach( ( r ) => traces.forEach( ( trace , j ) => {
-      if ( r !== 0 && !( period > 0 ) ) return;
-      instances.push( { j: j , r: r , onset: trace.onset + r * period , duration: trace.duration } );
-    } ) );
-    const present = ( e , x ) => x > e.onset && Hrf.residualAt( e.duration , x - e.onset , p ) > level;
+    const instances = this.neighbours( traces , period , p );
+    const present = ( e , x ) => this.present( e , x , p );
     traces.forEach( ( trace , i ) => {
       const start = trace.onset;
-      const end = start + Math.max( trace.duration , Hrf.decayTime( trace.duration , level , p ) );
+      const end = start + this.reach( trace , p );
       const steps = Math.max( 1 , Math.round( ( end - start ) / dt ) );
       const others = instances.filter( ( e ) => !( e.j === i && e.r === 0 ) );
       const earlier = others.filter( ( e ) => e.r < 0 || ( e.r === 0 && e.onset < start ) || ( e.r === 0 && e.onset === start && e.j < i ) );
@@ -135,6 +130,70 @@ const Efficiency = {
       trace.intoNext = { fraction: late / steps , seconds: late * dt };
       trace.shared = shared.map( ( count ) => count / steps );
     } );
+  },
+
+  MAX_NEIGHBOURS: 20,
+
+  // How long after its onset a modelled phase's response lasts: until it
+  // stays within OVERLAP_LEVEL of its own peak, and never shorter than the phase.
+  reach( trace , p ) {
+    return Math.max( trace.duration , Hrf.decayTime( trace.duration , this.OVERLAP_LEVEL , p ) );
+  },
+
+  // Every instance of each modelled phase in this trial (r = 0) and in as
+  // many trials before and after as a response can reach across.
+  neighbours( traces , period , p ) {
+    const longest = traces.reduce( ( m , x ) => Math.max( m , x.onset + this.reach( x , p ) ) , 0 );
+    const k = period > 0 ? Math.min( this.MAX_NEIGHBOURS , Math.ceil( longest / period ) ) : 0;
+    const out = [];
+    for ( let r = -k; r <= k; r += 1 ) traces.forEach( ( trace , j ) => {
+      out.push( { j: j , r: r , onset: trace.onset + r * period , duration: trace.duration } );
+    } );
+    return out;
+  },
+
+  // Whether an instance's response is above OVERLAP_LEVEL of its peak at x.
+  present( e , x , p ) {
+    return x > e.onset && Hrf.residualAt( e.duration , x - e.onset , p ) > this.OVERLAP_LEVEL;
+  },
+
+  // What the trial figure draws under its timeline, from 0 to view seconds:
+  // every instance's response as a signed share of its own peak, and for
+  // each of this trial's modelled phases the part of its curve shared with an
+  // earlier response and with a later trial's (zero where none is present,
+  // else the smaller of the two magnitudes, signed like the curve).
+  //   { t[], curves[{ j, r, values[] }], fills[{ j, earlier[], next[] }] }
+  trialCurves( result , p , view , dt ) {
+    const step = dt || 0.05;
+    const traces = result.traces;
+    const instances = this.neighbours( traces , result.period , p );
+    const t = [];
+    for ( let x = 0; x <= view + 1e-9; x += step ) t.push( Math.round( x * 1000 ) / 1000 );
+    const share = ( e , x ) => x > e.onset ? Hrf.boxcar( x , e.onset , e.duration , p ) / Hrf.peak( e.duration , p ) : 0;
+    const curves = instances.map( ( e ) => {
+      const values = t.map( ( x ) => share( e , x ) );
+      return { j: e.j , r: e.r , onset: e.onset , values: values };
+    } ).filter( ( c ) => c.values.some( ( v ) => Math.abs( v ) > 1e-4 ) );
+    const fills = traces.map( ( trace , i ) => {
+      const self = instances.find( ( e ) => e.j === i && e.r === 0 );
+      const start = trace.onset;
+      const end = start + this.reach( trace , p );
+      const others = instances.filter( ( e ) => e !== self );
+      const earlier = others.filter( ( e ) => e.r < 0 || ( e.r === 0 && e.onset < start ) || ( e.r === 0 && e.onset === start && e.j < i ) );
+      const next = others.filter( ( e ) => e.r > 0 );
+      const part = ( group , x , v ) => {
+        if ( x < start || x > end || !this.present( self , x , p ) ) return 0;
+        let best = 0;
+        group.forEach( ( e ) => { if ( this.present( e , x , p ) ) best = Math.max( best , Math.abs( share( e , x ) ) ); } );
+        return Math.sign( v ) * Math.min( Math.abs( v ) , best );
+      };
+      return {
+        j: i ,
+        earlier: t.map( ( x ) => part( earlier , x , share( self , x ) ) ),
+        next: t.map( ( x ) => part( next , x , share( self , x ) ) ),
+      };
+    } );
+    return { t: t , curves: curves , fills: fills };
   },
 
   // -- one run ---------------------------------------------------------------
