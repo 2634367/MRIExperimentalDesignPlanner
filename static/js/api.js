@@ -307,6 +307,8 @@ const Api = {
   // PsychoPy on this machine.
   publish( id , body )         { return this.post( this.experimentPath( id ) + "/publish" , body ); },
   published( id )              { return this.request( this.experimentPath( id ) + "/published" ); },
+  figureHashes( id )           { return this.request( this.experimentPath( id ) + "/figures" ); },
+  saveFigures( id , figures )  { return this.post( this.experimentPath( id ) + "/figures" , { figures: figures } ); },
   seen( id , participant )     { return this.post( this.experimentPath( id ) + "/seen" , { participant: participant } ); },
   addSeen( id , runs )         { return this.post( this.experimentPath( id ) + "/seen/add" , { runs: runs } ); },
   results( id )                { return this.request( this.experimentPath( id ) + "/results" ); },

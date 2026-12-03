@@ -493,28 +493,48 @@ const Charts = {
   },
 
   // A static figure (an <svg> built by make(light, width)) with its
-  // downloads. On screen it is drawn at the width there is; the download at
-  // the figure's own width. It is shown as an <img>, not inline SVG, so the
-  // browser's own menu works on it: Open image in new tab, Copy image, Save
-  // image as. The <title> tooltips an <img> would lose come back by hit-test.
+  // downloads. It is shown as an <img> whose address is the server's copy of
+  // the figure (app/routes/figures.py), so the browser's own menu gives out a
+  // real link: Open image in new tab, Copy image, Save image as. That copy is
+  // the light one at the figure's own width, as the downloads are, scaled
+  // down to fit. The <title> tooltips an <img> would lose come back by
+  // hit-test.
   figure( make , filename ) {
+    const name = this.slug( filename );
     const host = Dom.el( "div" , { class: "chart-host chart-figure" } );
     const img = Dom.el( "img" , { class: "chart-img" , attrs: { alt: filename || "" , draggable: "true" } } );
     host.appendChild( img );
-    let lastWidth = 0;
-    let url = "";
-    let tips = [];
-    const draw = () => {
-      lastWidth = host.clientWidth;
-      const svg = make( false , lastWidth || undefined );
-      tips = this.tips( svg );
-      const next = URL.createObjectURL( new Blob( [ this.serialize( svg ) ] , { type: "image/svg+xml" } ) );
-      img.width = Number( svg.getAttribute( "width" ) );
-      img.height = Number( svg.getAttribute( "height" ) );
-      img.src = next;
-      if ( url ) URL.revokeObjectURL( url );
-      url = next;
+    const svg = make( true );
+    const text = this.serialize( svg );
+    const tips = this.tips( svg );
+    img.width = Number( svg.getAttribute( "width" ) );
+    img.height = Number( svg.getAttribute( "height" ) );
+    let local = "";
+    const showLocal = () => {
+      if ( !local ) local = URL.createObjectURL( new Blob( [ text ] , { type: "image/svg+xml" } ) );
+      if ( img.src !== local ) img.src = local;
     };
+    const showRemote = ( address ) => {
+      img.src = address;
+      if ( local ) {
+        URL.revokeObjectURL( local );
+        local = "";
+      }
+    };
+    // No server copy yet, or it could not be fetched: draw it here.
+    img.addEventListener( "error" , () => { if ( !img.src.startsWith( "blob:" ) ) showLocal(); } );
+    const address = this.figureAddress( name + ".svg" );
+    if ( !address ) {
+      showLocal();
+    } else if ( !this.canSync() ) {
+      showRemote( address );
+    } else {
+      this.syncOne( name , svg , text ).then( ( hash ) => {
+        if ( hash ) showRemote( address + "?v=" + hash.slice( 0 , 12 ) );
+        else showLocal();
+      } );
+      if ( !img.getAttribute( "src" ) ) showLocal();
+    }
     img.addEventListener( "mousemove" , ( event ) => {
       const box = img.getBoundingClientRect();
       const x = ( event.clientX - box.left ) * ( img.width / ( box.width || 1 ) );
@@ -523,13 +543,8 @@ const Charts = {
       for ( const t of tips ) if ( x >= t.x && x <= t.x + t.w && y >= t.y && y <= t.y + t.h ) hit = t.text;
       if ( img.title !== hit ) img.title = hit;
     } );
-    // A width of 0 is a screen going away, maybe with its document.
-    new ResizeObserver( () => { if ( host.clientWidth > 0 && Math.abs( host.clientWidth - lastWidth ) >= 2 ) draw(); } ).observe( host );
-    draw();
     const actions = this.downloads( ( light ) => make( light ) , filename );
-    const wrap = Dom.el( "div" , { class: "chart" , children: [ host , actions ] } );
-    this.publishedLink( actions , wrap , this.slug( filename ) );
-    return wrap;
+    return Dom.el( "div" , { class: "chart" , children: [ host , actions ] } );
   },
 
   // The rectangles with a <title> child, in the SVG's own units.
@@ -542,39 +557,117 @@ const Charts = {
     return out;
   },
 
-  // The experiment's published copy, fetched once per experiment and
-  // revision; Report.publish clears it.
-  publishedCache: null,
+  // -- the server's copy of each figure ------------------------------------
+  // The editor sends a figure whenever the one it draws differs from what
+  // the server holds; a share link only reads. Hashes are the SVG's sha256,
+  // as the server works them out.
 
-  published() {
-    if ( typeof Doc === "undefined" || !Doc.id || Doc.shareCredential ) return Promise.resolve( null );
-    const key = Doc.id;
-    if ( !this.publishedCache || this.publishedCache.key !== key ) {
-      this.publishedCache = { key: key , promise: Api.published( Doc.id ).catch( () => null ) };
-    }
-    return this.publishedCache.promise;
+  // Where the open experiment's figure file is served, or "" with none open.
+  figureAddress( file ) {
+    if ( typeof Doc === "undefined" || !Doc.id ) return "";
+    if ( Doc.shareCredential ) return "/s/" + encodeURIComponent( Doc.shareCredential ) + "/figures/" + file;
+    return Api.experimentPath( Doc.id ) + "/figures/" + file;
   },
 
-  // A Link button, when the published copy has this figure: its permanent
-  // address, which anyone signed in can open, and which follows each Publish.
-  publishedLink( actions , wrap , name ) {
-    this.published().then( ( row ) => {
-      if ( !row || !row.figures.includes( name + ".png" ) && !row.figures.includes( name + ".svg" ) ) return;
-      const file = row.figures.includes( name + ".png" ) ? name + ".png" : name + ".svg";
-      const address = window.location.origin + Api.experimentPath( Doc.id ) + "/published/figures/" + file;
-      let box = null;
-      actions.appendChild( Ui.button( I18n.get( "charts.link" ) , "link-45deg" , () => {
-        if ( !box ) {
-          const code = Dom.el( "code" , { text: address } );
-          const note = row.revision !== Doc.revision ? I18n.get( "charts.link_stale" ) : I18n.get( "charts.link_note" );
-          box = Dom.el( "div" , { class: "link-box small mt-1" , children: [ code , Dom.el( "div" , { class: "text-body-secondary" , text: note } ) ] } );
-          wrap.appendChild( box );
-          Dom.copy( code );
-        } else {
-          box.remove();
-          box = null;
+  canSync() {
+    return typeof Doc !== "undefined" && Boolean( Doc.id ) && !Doc.shareCredential && !Doc.readOnly;
+  },
+
+  syncState: null,
+
+  // What the server holds for the open experiment, fetched once per experiment.
+  syncFor() {
+    if ( !this.syncState || this.syncState.id !== Doc.id ) {
+      const id = Doc.id;
+      this.syncState = { id: id , hashes: Api.figureHashes( id ).then( ( row ) => row.hashes ).catch( () => ( {} ) ) , waiting: [] , timer: 0 , sending: Promise.resolve() };
+    }
+    return this.syncState;
+  },
+
+  async sha256( text ) {
+    if ( !window.crypto || !window.crypto.subtle ) return "";
+    const digest = await window.crypto.subtle.digest( "SHA-256" , new TextEncoder().encode( text ) );
+    return Array.from( new Uint8Array( digest ) , ( b ) => b.toString( 16 ).padStart( 2 , "0" ) ).join( "" );
+  },
+
+  // Resolves to the server copy's hash once it matches this drawing, or ""
+  // when it could not be sent.
+  async syncOne( name , svg , text ) {
+    const state = this.syncFor();
+    const [ hashes , hash ] = await Promise.all( [ state.hashes , this.sha256( text ) ] );
+    if ( hash && hashes[ name ] === hash ) return hash;
+    return new Promise( ( resolve ) => {
+      state.waiting = state.waiting.filter( ( w ) => w.name !== name || ( w.resolve( "" ) , false ) );
+      state.waiting.push( { name: name , svg: svg , text: text , resolve: resolve } );
+      window.clearTimeout( state.timer );
+      state.timer = window.setTimeout( () => this.syncSend( state ) , 300 );
+    } );
+  },
+
+  SYNC_BATCH: 6,
+
+  syncSend( state ) {
+    const batch = state.waiting;
+    state.waiting = [];
+    state.sending = state.sending.then( async () => {
+      const hashes = await state.hashes;
+      for ( let i = 0 ; i < batch.length ; i += this.SYNC_BATCH ) {
+        const part = batch.slice( i , i + this.SYNC_BATCH );
+        try {
+          const figures = [];
+          for ( const w of part ) {
+            const png = await this.png( w.svg , 2 ).then( ( blob ) => this.base64( blob ) ).catch( () => null );
+            figures.push( { name: w.name , svg: w.text , png: png } );
+          }
+          const saved = ( await Api.saveFigures( state.id , figures ) ).hashes;
+          Object.assign( hashes , saved );
+          part.forEach( ( w ) => w.resolve( saved[ w.name ] || "" ) );
+        } catch ( error ) {
+          part.forEach( ( w ) => w.resolve( "" ) );
         }
-      } , { small: true } ) );
+      }
+    } );
+  },
+
+  base64( blob ) {
+    return new Promise( ( resolve , reject ) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve( String( reader.result ).replace( /^data:[^,]*,/ , "" ) );
+      reader.onerror = reject;
+      reader.readAsDataURL( blob );
+    } );
+  },
+
+  // After the design changes (or opens), every design figure is drawn and
+  // sent if it changed, so a link to one on a screen nobody has open still
+  // shows the design as it is.
+  syncAll() {
+    if ( !this.canSync() || !Doc.doc ) return;
+    const doc = Doc.doc;
+    Promise.resolve( Figures.load( doc ) ).then( () => {
+      if ( doc !== Doc.doc ) return;
+      const list = Figures.all( doc );
+      list.push( { name: "hrf" , make: ( light ) => HrfView.plot( doc.hrf ).svg( light ) } );
+      list.forEach( ( f ) => {
+        try {
+          const svg = f.make( true );
+          this.syncOne( this.slug( f.name ) , svg , this.serialize( svg ) );
+        } catch ( error ) {
+          console.error( error );
+        }
+      } );
+    } ).catch( ( error ) => console.error( error ) );
+  },
+
+  syncTimer: 0,
+
+  watch() {
+    if ( typeof Doc === "undefined" ) return;
+    Doc.on( () => {
+      window.clearTimeout( this.syncTimer );
+      this.syncTimer = window.setTimeout( () => this.syncAll() , 2000 );
     } );
   },
 };
+
+window.addEventListener( "DOMContentLoaded" , () => Charts.watch() );

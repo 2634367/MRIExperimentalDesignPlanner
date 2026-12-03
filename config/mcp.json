@@ -16,6 +16,14 @@
       "route": "GET /api/api.md"
     },
     {
+      "reason": "Figures are drawn in the browser; their bytes are fetched over HTTP.",
+      "route": "GET /api/experiments/{experiment_id}/figures"
+    },
+    {
+      "reason": "Figure bytes: MCP messages are JSON.",
+      "route": "GET /api/experiments/{experiment_id}/figures/{name}"
+    },
+    {
       "reason": "Picture bytes: MCP messages are JSON.",
       "route": "GET /api/experiments/{experiment_id}/media/{filename}"
     },
@@ -54,6 +62,10 @@
     {
       "reason": "A zip download: A file, not JSON: it goes over HTTP, with the same key.",
       "route": "POST /api/experiments/{experiment_id}/bundle"
+    },
+    {
+      "reason": "Figures are drawn in the browser.",
+      "route": "POST /api/experiments/{experiment_id}/figures"
     },
     {
       "reason": "Picture bytes: MCP messages are JSON. Send the file to this route with the same key.",

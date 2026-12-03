@@ -99,7 +99,9 @@ def add_plan(folder: Path, plan: object) -> None:
     path.write_text(json.dumps(checked, indent=1), encoding="utf-8")
 
 
-def add_figure(folder: Path, figure: object) -> None:
+def check_figure(figure: object) -> tuple[str, str, bytes | None]:
+    """A figure the browser drew, {name, svg, png?} with png as base64:
+    its slug, its SVG and its PNG bytes, or BadPublishError."""
     if not isinstance(figure, dict):
         raise BadPublishError("a figure must be an object")
     name = slug(str(figure.get("name") or ""), "figure")
@@ -107,6 +109,21 @@ def add_figure(folder: Path, figure: object) -> None:
     # The browser's SVGs start with an XML declaration.
     if not isinstance(svg, str) or "<svg" not in svg[:SVG_HEAD] or len(svg) > MAX_SVG:
         raise BadPublishError(f"figure {name}: not an SVG of a size this will keep")
+    if not png:
+        return name, svg, None
+    if not isinstance(png, str) or len(png) > MAX_PNG_BASE64:
+        raise BadPublishError(f"figure {name}: the PNG is too big")
+    try:
+        data = base64.b64decode(png, validate=True)
+    except (binascii.Error, ValueError):
+        raise BadPublishError(f"figure {name}: the PNG is not base64") from None
+    if not data.startswith(PNG_MAGIC):
+        raise BadPublishError(f"figure {name}: not a PNG")
+    return name, svg, data
+
+
+def add_figure(folder: Path, figure: object) -> None:
+    name, svg, png = check_figure(figure)
     if sum(1 for _ in (folder / "figures").glob("*.svg")) >= MAX_FIGURES:
         raise BadPublishError(f"at most {MAX_FIGURES} figures")
     # Two names can come to the same slug, as they can in the report's zip.
@@ -114,16 +131,8 @@ def add_figure(folder: Path, figure: object) -> None:
     while (folder / "figures" / f"{name}.svg").exists():
         name, number = f"{base}-{number}", number + 1
     (folder / "figures" / f"{name}.svg").write_text(svg, encoding="utf-8")
-    if png:
-        if not isinstance(png, str) or len(png) > MAX_PNG_BASE64:
-            raise BadPublishError(f"figure {name}: the PNG is too big")
-        try:
-            data = base64.b64decode(png, validate=True)
-        except (binascii.Error, ValueError):
-            raise BadPublishError(f"figure {name}: the PNG is not base64") from None
-        if not data.startswith(PNG_MAGIC):
-            raise BadPublishError(f"figure {name}: not a PNG")
-        (folder / "figures" / f"{name}.png").write_bytes(data)
+    if png is not None:
+        (folder / "figures" / f"{name}.png").write_bytes(png)
 
 
 def add_parts(storage_dir: Path, experiment_id: str, version: object, plans: object, figures: object) -> None:

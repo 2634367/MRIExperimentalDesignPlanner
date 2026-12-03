@@ -9480,6 +9480,235 @@
         ]
       }
     },
+    "/api/experiments/{experiment_id}/figures": {
+      "get": {
+        "description": "The figures held for the experiment, as the app last drew them, each with the sha256 of its SVG. Each is at .../figures/<name>.svg, and .../figures/<name>.png.",
+        "operationId": "get_api_experiments_experiment_id_figures",
+        "parameters": [
+          {
+            "description": "The experiment's id, from GET /api/experiments (list_experiments over MCP).",
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "hashes": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Each figure's name and the sha256 of its SVG.",
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "hashes"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the experiment's figures",
+        "tags": [
+          "Experiments"
+        ],
+        "x-mcp-http": "Figures are drawn in the browser; their bytes are fetched over HTTP."
+      },
+      "post": {
+        "description": "The app sends each figure when it changes, replacing the one of the same name.",
+        "operationId": "post_api_experiments_experiment_id_figures",
+        "parameters": [
+          {
+            "description": "The experiment's id, from GET /api/experiments (list_experiments over MCP).",
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "figures": {
+                    "description": "Up to 50 figures: {name, svg, png}, png as base64.",
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "figures"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "hashes": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Each figure's name and the sha256 of its SVG.",
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "hashes"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Store figures the browser drew",
+        "tags": [
+          "Experiments"
+        ],
+        "x-mcp-http": "Figures are drawn in the browser."
+      }
+    },
+    "/api/experiments/{experiment_id}/figures/{name}": {
+      "get": {
+        "operationId": "get_api_experiments_experiment_id_figures_name",
+        "parameters": [
+          {
+            "description": "The experiment's id, from GET /api/experiments (list_experiments over MCP).",
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "<name>.svg or <name>.png, name as GET .../figures lists it.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The figure, as SVG (with a sandboxing Content-Security-Policy) or PNG."
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Get a figure",
+        "tags": [
+          "Experiments"
+        ],
+        "x-mcp-http": "Figure bytes: MCP messages are JSON."
+      }
+    },
     "/api/experiments/{experiment_id}/launch": {
       "post": {
         "description": "Runs the plans in PsychoPy here, where app/core/psychopy.py says this server may (a 503 says why not). One launch at a time: a 409 while another is running.",
@@ -17923,6 +18152,61 @@
         "x-required-role": "admin"
       },
       "x-feature": "metrics"
+    },
+    "/s/{credential}/figures/{name}": {
+      "get": {
+        "operationId": "get_s_credential_figures_name",
+        "parameters": [
+          {
+            "description": "The share link's credential: what follows /s/ in the link.",
+            "in": "path",
+            "name": "credential",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "<name>.svg or <name>.png, name as GET .../figures lists it.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The figure, as SVG or PNG."
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [],
+        "summary": "A figure, through a share link",
+        "tags": [
+          "Share links"
+        ]
+      }
     },
     "/s/{credential}/media/{filename}": {
       "get": {

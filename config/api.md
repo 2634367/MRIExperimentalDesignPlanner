@@ -3856,6 +3856,9 @@ Text, as `text/plain`.
 | POST | [`/api/experiments/{experiment_id}/delete`](#post-apiexperimentsexperiment_iddelete) | Delete an experiment | browser session only, anyone signed in |
 | POST | [`/api/experiments/{experiment_id}/duplicate`](#post-apiexperimentsexperiment_idduplicate) | Duplicate an experiment | browser session or API key, anyone signed in |
 | POST | [`/api/experiments/{experiment_id}/editors`](#post-apiexperimentsexperiment_ideditors) | Choose who can edit an experiment | browser session or API key, anyone signed in |
+| GET | [`/api/experiments/{experiment_id}/figures`](#get-apiexperimentsexperiment_idfigures) | List the experiment's figures | browser session or API key, anyone signed in |
+| POST | [`/api/experiments/{experiment_id}/figures`](#post-apiexperimentsexperiment_idfigures) | Store figures the browser drew | browser session or API key, anyone signed in |
+| GET | [`/api/experiments/{experiment_id}/figures/{name}`](#get-apiexperimentsexperiment_idfiguresname) | Get a figure | browser session or API key, anyone signed in |
 | POST | [`/api/experiments/{experiment_id}/launch`](#post-apiexperimentsexperiment_idlaunch) | Start PsychoPy on this machine | browser session only, anyone signed in |
 | POST | [`/api/experiments/{experiment_id}/media`](#post-apiexperimentsexperiment_idmedia) | Upload a picture | browser session or API key, anyone signed in |
 | POST | [`/api/experiments/{experiment_id}/media/url`](#post-apiexperimentsexperiment_idmediaurl) | Add a picture fetched from a URL | browser session or API key, anyone signed in |
@@ -4089,6 +4092,82 @@ Replaces the list of people, by user id, who may edit an experiment besides its 
 **Reply 200**: Success
 
 [`Experiment`](#experiment).
+
+### GET /api/experiments/{experiment_id}/figures
+
+List the experiment's figures
+
+The figures held for the experiment, as the app last drew them, each with the sha256 of its SVG. Each is at .../figures/<name>.svg, and .../figures/<name>.png.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | None, HTTP only: Figures are drawn in the browser; their bytes are fetched over HTTP. |
+| Errors | 400, 401, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `experiment_id` | path | string | yes |  | The experiment's id, from GET /api/experiments (list_experiments over MCP). |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `hashes` | map of string | yes |  | Each figure's name and the sha256 of its SVG. |
+
+### POST /api/experiments/{experiment_id}/figures
+
+Store figures the browser drew
+
+The app sends each figure when it changes, replacing the one of the same name.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | None, HTTP only: Figures are drawn in the browser. |
+| Errors | 400, 401, 403, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `experiment_id` | path | string | yes |  | The experiment's id, from GET /api/experiments (list_experiments over MCP). |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `figures` | array of any | yes |  | Up to 50 figures: {name, svg, png}, png as base64. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `hashes` | map of string | yes |  | Each figure's name and the sha256 of its SVG. |
+
+### GET /api/experiments/{experiment_id}/figures/{name}
+
+Get a figure
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | None, HTTP only: Figure bytes: MCP messages are JSON. |
+| Errors | 400, 401, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `experiment_id` | path | string | yes |  | The experiment's id, from GET /api/experiments (list_experiments over MCP). |
+| `name` | path | string | yes |  | <name>.svg or <name>.png, name as GET .../figures lists it. |
+
+**Reply 200**: The figure, as SVG (with a sandboxing Content-Security-Policy) or PNG.
+
+Raw bytes, as `application/octet-stream`.
 
 ### POST /api/experiments/{experiment_id}/launch
 
@@ -4958,6 +5037,7 @@ Set one parameter's value, without sending the whole card. page and parameter na
 | POST | [`/api/share/open`](#post-apishareopen) | Open the experiment behind a share link | anyone |
 | POST | [`/api/share/report`](#post-apisharereport) | Download the report through a share link | anyone |
 | POST | [`/api/share/revision`](#post-apisharerevision) | The current revision behind a share link | anyone |
+| GET | [`/s/{credential}/figures/{name}`](#get-scredentialfiguresname) | A figure, through a share link | anyone |
 | GET | [`/s/{credential}/media/{filename}`](#get-scredentialmediafilename) | A picture, through a share link | anyone |
 
 ### GET /api/experiments/{experiment_id}/share-links
@@ -5128,6 +5208,26 @@ The current revision behind a share link
 |---|---|---|---|---|
 | `revision` | integer | yes |  |  |
 | `updated_by_name` | string | yes |  | Always empty: a share link does not say who edits. |
+
+### GET /s/{credential}/figures/{name}
+
+A figure, through a share link
+
+|  |  |
+|---|---|
+| Who may call | anyone |
+| Errors | 400, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `credential` | path | string | yes |  | The share link's credential: what follows /s/ in the link. |
+| `name` | path | string | yes |  | <name>.svg or <name>.png, name as GET .../figures lists it. |
+
+**Reply 200**: The figure, as SVG or PNG.
+
+Raw bytes, as `application/octet-stream`.
 
 ### GET /s/{credential}/media/{filename}
 

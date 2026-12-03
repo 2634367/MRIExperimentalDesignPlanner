@@ -31,7 +31,7 @@ from app.core.request_id import RequestID
 from app.core.request_log import RequestLog
 from app.core.security import LoadActor, ViewOnly
 from app.core.static_files import StaticServer
-from app.models import experiments, published, results, scanner_cards, seen, share_links
+from app.models import experiments, live_figures, published, results, scanner_cards, seen, share_links
 from app.core.skill_origin import skill_origin
 from app.models import webhooks as webhook_models
 from app.routes import build_routes
@@ -52,6 +52,7 @@ def purge_designer(store: db.Store, storage_dir: Path) -> tuple[str, str]:
         ("orphaned seen records", lambda: seen.purge_orphans(store)),
         ("orphaned run results", lambda: results.purge_orphans(store)),
         ("orphaned published plans", lambda: published.purge_orphans(store, storage_dir)),
+        ("orphaned figures", lambda: live_figures.purge_orphans(store, storage_dir)),
         ("deleted scanner cards", lambda: scanner_cards.purge_deleted_cards(store)),
     )
     removed: list[str] = []
