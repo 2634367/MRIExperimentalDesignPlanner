@@ -405,7 +405,11 @@ const Trials = {
       } } ],
     } );
     body.appendChild( plot.element );
-    body.appendChild( Charts.downloads( ( light ) => plot.svg( light , true ) , "responses-" + ( tt.name || tt.id ) ) );
+    // A click downloads the window in view; the links' address (and the
+    // server copy behind it) is the whole figure, which zooming leaves alone.
+    const responsesName = "responses-" + ( tt.name || tt.id );
+    Charts.share( responsesName , () => plot.svg( true ) );
+    body.appendChild( Charts.downloads( ( light ) => plot.svg( light , true ) , responsesName , ( file ) => Charts.figureAddress( file ) ) );
     body.appendChild( Ui.muted( Ui.t( "trials.responses_caption" ) , "mt-2" ) );
     const colors = Charts.palette().series;
     const table = {

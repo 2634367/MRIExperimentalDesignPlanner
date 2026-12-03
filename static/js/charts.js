@@ -525,15 +525,20 @@ const Charts = {
     // A width of 0 is a screen going away, maybe with its document.
     new ResizeObserver( () => { if ( host.clientWidth > 0 && Math.abs( host.clientWidth - lastWidth ) >= 2 ) draw(); } ).observe( host );
     draw();
-    if ( this.canSync() ) {
-      try {
-        const svg = make( true );
-        this.syncOne( this.slug( filename ) , svg , this.serialize( svg ) );
-      } catch ( error ) {
-        console.error( error );
-      }
-    }
+    this.share( filename , ( ) => make( true ) );
     return Dom.el( "div" , { class: "chart" , children: [ host , this.downloads( ( light ) => make( light ) , filename , ( file ) => this.figureAddress( file ) ) ] } );
+  },
+
+  // Send the light drawing make() returns to the server as the figure
+  // called filename, if it changed: what its download links' addresses show.
+  share( filename , make ) {
+    if ( !this.canSync() ) return;
+    try {
+      const svg = make();
+      this.syncOne( this.slug( filename ) , svg , this.serialize( svg ) );
+    } catch ( error ) {
+      console.error( error );
+    }
   },
 
   // -- the server's copy of each figure ------------------------------------
