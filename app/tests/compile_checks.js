@@ -447,6 +447,17 @@ check( "a key the phase does not record is never expected" , run( "pressPhase.re
 check( "an unscored phase stays as it was" , run( "JSON.stringify( Compile.response( doc.trial_types.find( ( tt ) => tt.id === press.id ).phases.find( ( p ) => p.response.keys.length ) , yesItem ) ) === JSON.stringify( { keys: [ '1' , '2' ] , ends_phase: true } )" ) );
 check( "normalise keeps a column's table and drops bad keys" , run( "JSON.stringify( Schema.normalise( { trial_types: [ { phases: [ { response: { keys: [ '1' ] , correct: { column: 'answer' , map: { yes: '1' , no: 'bad key' } } } } ] } ] } ).trial_types[ 0 ].phases[ 0 ].response.correct ) === JSON.stringify( { column: 'answer' , key: '' , map: { yes: '1' } } )" ) );
 
+// Time shared between a trial's responses (the Predicted response card).
+run( "var ovDoc = { hrf: doc.hrf , scanner: doc.scanner }; var ovPhase = ( id , s , m ) => ( { id: id , name: id , modelled: m , duration: Schema.duration( 'fixed' , s ) } );" +
+  "var ovType = ( tail ) => ( { id: 'tt' , name: 'tt' , phases: [ ovPhase( 'prompt' , 2 , true ) , ovPhase( 'gap' , 2 , false ) , ovPhase( 'answer' , 2 , true ) , ovPhase( 'iti' , tail , false ) ] } );" );
+const tight = run( "Efficiency.trial( ovDoc , ovType( 1 ) , 2 )" );
+const loose = run( "Efficiency.trial( ovDoc , ovType( 30 ) , 2 )" );
+const fractions = tight.traces.flatMap( ( x ) => [ x.fromEarlier.fraction , x.intoNext.fraction ].concat( x.shared ) );
+check( "overlap fractions are shares" , fractions.every( ( f ) => f >= 0 && f <= 1 ) );
+check( "a longer gap after the trial shares less with the next" , loose.traces[ 1 ].intoNext.fraction < tight.traces[ 1 ].intoNext.fraction );
+check( "the answer shares more with earlier than the prompt, once trials are apart" , loose.traces[ 1 ].fromEarlier.fraction > loose.traces[ 0 ].fromEarlier.fraction );
+check( "the answer's window is shared with the prompt" , loose.traces[ 1 ].shared[ 0 ] > 0.3 );
+
 if ( failures.length ) {
   console.log( failures.join( "\n" ) );
   process.exit( 1 );

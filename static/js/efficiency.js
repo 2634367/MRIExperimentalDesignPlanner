@@ -77,12 +77,64 @@ const Efficiency = {
     } );
     const gaps = traces.map( ( x ) => x.gap ).filter( ( x ) => x != null );
     const bleeds = traces.map( ( x ) => x.bleed ).filter( ( x ) => x != null );
+    this.overlap( traces , period , p );
     return {
       t: t , period: period , repeats: n , starts: starts , spans: spans , traces: traces ,
       closestGap: gaps.length ? Math.min( ...gaps ) : null,
       worstBleed: bleeds.length ? Math.max( ...bleeds ) : null,
       worstCarryover: traces.length ? Math.max( ...traces.map( ( x ) => x.carryover ) ) : null,
+      worstFromEarlier: traces.length ? Math.max( ...traces.map( ( x ) => x.fromEarlier.fraction ) ) : null,
+      worstIntoNext: traces.length ? Math.max( ...traces.map( ( x ) => x.intoNext.fraction ) ) : null,
     };
+  },
+
+  // How long each modelled phase's response shares the scanner with others.
+  // The trial sits between a copy before it and a copy after it (onsets one
+  // period apart), so its neighbours are on both sides. A phase's window runs
+  // from its onset until its response stays within OVERLAP_LEVEL of its own
+  // peak; another response is present while it is above that share of its
+  // own peak (by magnitude, so the undershoot counts). Per trace it sets:
+  //   window       { start, end, seconds }
+  //   fromEarlier  { fraction, seconds }: any response that started earlier,
+  //                this trial's earlier phases or any of the trial before
+  //   intoNext     { fraction, seconds }: any response of the next trial
+  //   shared[j]    fraction of the window modelled phase j (another instance
+  //                of it, from any of the three trials) is present
+  OVERLAP_LEVEL: 0.1,
+  OVERLAP_DT: 0.05,
+  overlap( traces , period , p ) {
+    const level = this.OVERLAP_LEVEL;
+    const dt = this.OVERLAP_DT;
+    const instances = [];
+    [ -1 , 0 , 1 ].forEach( ( r ) => traces.forEach( ( trace , j ) => {
+      if ( r !== 0 && !( period > 0 ) ) return;
+      instances.push( { j: j , r: r , onset: trace.onset + r * period , duration: trace.duration } );
+    } ) );
+    const present = ( e , x ) => x > e.onset && Hrf.residualAt( e.duration , x - e.onset , p ) > level;
+    traces.forEach( ( trace , i ) => {
+      const start = trace.onset;
+      const end = start + Math.max( trace.duration , Hrf.decayTime( trace.duration , level , p ) );
+      const steps = Math.max( 1 , Math.round( ( end - start ) / dt ) );
+      const others = instances.filter( ( e ) => !( e.j === i && e.r === 0 ) );
+      const earlier = others.filter( ( e ) => e.r < 0 || ( e.r === 0 && e.onset < start ) || ( e.r === 0 && e.onset === start && e.j < i ) );
+      const next = others.filter( ( e ) => e.r > 0 );
+      let early = 0;
+      let late = 0;
+      const shared = traces.map( () => 0 );
+      for ( let k = 0; k < steps; k += 1 ) {
+        const x = start + ( k + 0.5 ) * dt;
+        if ( earlier.some( ( e ) => present( e , x ) ) ) early += 1;
+        if ( next.some( ( e ) => present( e , x ) ) ) late += 1;
+        traces.forEach( ( _ , j ) => {
+          if ( others.some( ( e ) => e.j === j && present( e , x ) ) ) shared[ j ] += 1;
+        } );
+      }
+      const seconds = steps * dt;
+      trace.window = { start: start , end: start + seconds , seconds: seconds };
+      trace.fromEarlier = { fraction: early / steps , seconds: early * dt };
+      trace.intoNext = { fraction: late / steps , seconds: late * dt };
+      trace.shared = shared.map( ( count ) => count / steps );
+    } );
   },
 
   // -- one run ---------------------------------------------------------------

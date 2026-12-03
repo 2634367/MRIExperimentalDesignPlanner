@@ -354,6 +354,7 @@ const Trials = {
       return card;
     }
     const pct = ( x ) => ( x == null ? "–" : Tables.f( x * 100 , 1 ) + "%" );
+    const share = ( o ) => pct( o.fraction ) + " · " + Tables.f( o.seconds , 1 ) + " s";
     const stats = Dom.el( "div" , { class: "stat-row mb-3" } );
     const stat = ( label , value , sub , tone ) => stats.appendChild( Dom.el( "div" , { class: "stat" + ( tone ? " stat-" + tone : "" ) , children: [
       Dom.el( "div" , { class: "stat-label" , text: label } ), Dom.el( "div" , { class: "stat-value" , text: value } ), Dom.el( "div" , { class: "stat-sub" , text: sub || "" } ),
@@ -363,6 +364,8 @@ const Trials = {
     if ( result.closestGap != null ) stat( Ui.t( "trials.resp_gap" ) , Tables.f( result.closestGap , 1 ) + " s" , Ui.t( "trials.resp_gap_sub" ) , result.closestGap < 2 ? "warn" : "" );
     if ( result.worstBleed != null ) stat( Ui.t( "trials.resp_bleed" ) , pct( result.worstBleed ) , Ui.t( "trials.resp_bleed_sub" ) , result.worstBleed > 0.5 ? "warn" : "" );
     stat( Ui.t( "trials.resp_carry" ) , pct( result.worstCarryover ) , Ui.t( "trials.resp_carry_sub" ) , result.worstCarryover > 0.25 ? "warn" : "" );
+    stat( Ui.t( "trials.resp_earlier" ) , pct( result.worstFromEarlier ) , Ui.t( "trials.resp_earlier_sub" ) , result.worstFromEarlier > 0.5 ? "warn" : "" );
+    stat( Ui.t( "trials.resp_next" ) , pct( result.worstIntoNext ) , Ui.t( "trials.resp_next_sub" ) , result.worstIntoNext > 0.25 ? "warn" : "" );
     stat( Ui.t( "trials.resp_span" ) , Tables.f( doc.hrf.span , 0 ) + " s" , Ui.t( "trials.resp_span_sub" ) );
     body.appendChild( stats );
 
@@ -384,10 +387,22 @@ const Trials = {
     const colors = Charts.palette().series;
     const table = {
       id: "responses-" + tt.id , title: Ui.t( "trials.responses_title" ).replace( "{name}" , tt.name ) ,
-      columns: [ Ui.t( "trials.resp_col_phase" ) , Ui.t( "trials.resp_col_window" ) , Ui.t( "trials.resp_col_peak" ) , Ui.t( "trials.resp_col_value" ) , Ui.t( "trials.resp_col_bleed" ) , Ui.t( "trials.resp_col_carry" ) ],
-      rows: result.traces.map( ( x , i ) => [ { text: x.label , color: colors[ i % colors.length ] } , Tables.f( x.onset , 1 ) + "–" + Tables.f( x.onset + x.duration , 1 ) + " s" , Tables.f( x.peakTime , 1 ) + " s" , Tables.f( x.peak , 3 ) , pct( x.bleed ) , pct( x.carryover ) ] ),
+      columns: [ Ui.t( "trials.resp_col_phase" ) , Ui.t( "trials.resp_col_window" ) , Ui.t( "trials.resp_col_peak" ) , Ui.t( "trials.resp_col_value" ) , Ui.t( "trials.resp_col_bleed" ) , Ui.t( "trials.resp_col_carry" ) ,
+        Ui.t( "trials.resp_col_response" ) , Ui.t( "trials.resp_col_earlier" ) , Ui.t( "trials.resp_col_next" ) ],
+      rows: result.traces.map( ( x , i ) => [ { text: x.label , color: colors[ i % colors.length ] } , Tables.f( x.onset , 1 ) + "–" + Tables.f( x.onset + x.duration , 1 ) + " s" , Tables.f( x.peakTime , 1 ) + " s" , Tables.f( x.peak , 3 ) , pct( x.bleed ) , pct( x.carryover ) ,
+        Tables.f( x.window.seconds , 1 ) + " s" , share( x.fromEarlier ) , share( x.intoNext ) ] ),
     };
     body.appendChild( Tables.view( table , { class: "mt-3" , toggle: plot } ) );
+    // Who shares each response's window, phase by phase.
+    if ( result.traces.length > 1 ) {
+      body.appendChild( Ui.heading( Ui.t( "trials.resp_shared" ) , 4 , "mt-3" ) );
+      body.appendChild( Ui.muted( Ui.t( "trials.resp_shared_help" ) ) );
+      body.appendChild( Tables.view( {
+        id: "responses-shared-" + tt.id , title: Ui.t( "trials.resp_shared_title" ).replace( "{name}" , tt.name ) ,
+        columns: [ Ui.t( "trials.resp_col_phase" ) ].concat( result.traces.map( ( x ) => x.label ) ),
+        rows: result.traces.map( ( x , i ) => [ { text: x.label , color: colors[ i % colors.length ] } ].concat( x.shared.map( ( f ) => pct( f ) ) ) ),
+      } , { class: "mt-2" } ) );
+    }
     return card;
   },
 
