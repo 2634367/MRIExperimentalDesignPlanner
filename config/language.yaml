@@ -2081,7 +2081,7 @@ builder:
   trim_lead_in: "Trim lead-in"
   same_scale: "Same scale"
   notes: "Numbers under each panel"
-  trim_help: "Trim lead-in starts each panel at its first modelled phase, so a fixation or cue before it is cut off; the timing and the numbers stay the same. Same scale gives every panel the same seconds and values, so they compare by eye."
+  trim_help: "One trial draws trial 1 alone, out to where its responses fade; the time it shares with the next trial stays shaded. Trim lead-in starts each panel at its first modelled phase, so a fixation or cue before it is cut off; the timing and the numbers stay the same. Same scale gives every panel the same seconds and values, so they compare by eye."
   section_types: "Trial types"
   types_help: "Tick the trial types to show, one panel each, in this order. Only trial types with a modelled phase have a response to draw."
   not_modelled: "nothing modelled"

@@ -5,7 +5,8 @@
 //
 // A figure (doc.figures[], see schema.js) holds the trial types in panel
 // order and how to draw them:
-//   one_trial     each panel shows the "One trial" view, not the whole axis
+//   one_trial     each panel shows trial 1 alone, out to where its responses
+//                 fade; without it, two trials back to back on the whole axis
 //   trim_lead_in  each panel's time axis starts at its first modelled phase
 //                 (Efficiency.leadIn), so a fixation or cue before it is cut
 //                 off; the timing, and so the numbers, are unchanged
@@ -61,24 +62,34 @@ const FigureBuilder = {
       const result = Efficiency.trial( doc , tt , 2 );
       const shift = fig.trim_lead_in ? Efficiency.leadIn( result ) : 0;
       const end = result.t[ result.t.length - 1 ] - shift;
-      const x1 = fig.one_trial ? Efficiency.oneTrialWindow( result , doc.hrf )[ 1 ] - shift : end;
+      const x1 = fig.one_trial ? Efficiency.singleTrialEnd( result ) + 1 - shift : end;
       return { tt: tt , result: result , shift: shift , end: end , x1: Math.min( end , x1 ) };
     } );
     if ( fig.same_scale && panels.length ) {
       const span = Math.max( ...panels.map( ( p ) => p.x1 ) );
       panels.forEach( ( p ) => { p.x1 = Math.min( p.end , span ); } );
-      const ranges = panels.map( ( p ) => Efficiency.valueRange( p.result , p.shift , p.shift + p.x1 ) );
-      const y = [ Math.min( ...ranges.map( ( r ) => r[ 0 ] ) ) , Math.max( ...ranges.map( ( r ) => r[ 1 ] ) ) ];
-      panels.forEach( ( p ) => { p.y = y; } );
     }
-    return panels.map( ( p ) => ( {
+    const out = panels.map( ( p ) => ( {
       tt: p.tt,
       spec: Trials.responseSpec( doc , p.tt , p.result , {
-        trim: fig.trim_lead_in , window: [ 0 , p.x1 ] , y: p.y , title: p.tt.name || Ui.t( "trials.unnamed" ) ,
-        key: "builder." + fig.id + "." + p.tt.id , notes: fig.notes,
+        trim: fig.trim_lead_in , window: [ 0 , p.x1 ] , title: p.tt.name || Ui.t( "trials.unnamed" ) ,
+        key: "builder." + fig.id + "." + p.tt.id , notes: fig.notes , single: fig.one_trial,
       } ),
       x1: p.x1,
     } ) );
+    // One value range for every panel: the curves each one draws, in view.
+    if ( fig.same_scale && out.length ) {
+      let lo = 0;
+      let hi = 0;
+      out.forEach( ( p ) => p.spec.series.forEach( ( s ) => s.values.forEach( ( v , k ) => {
+        const x = p.spec.t[ k ];
+        if ( x < 0 || x > p.x1 ) return;
+        if ( v < lo ) lo = v;
+        if ( v > hi ) hi = v;
+      } ) ) );
+      out.forEach( ( p ) => { p.spec.y = [ lo , hi ]; } );
+    }
+    return out;
   },
 
   // The whole figure as one <svg>: its name on top, then the panels in

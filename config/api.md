@@ -3924,7 +3924,7 @@ A new experiment owned by this account. doc needs at least name and format_versi
 
 Read an experiment
 
-One experiment's full design document (doc) and its revision. The doc holds scanner settings, display defaults, the fixation mark, design-wide jitter, the hours budget, media (pictures by sha256), prompt lists (columns + items), trial_types (phases with durations and layers; a layer value written {column} is filled from the trial's prompt item; a duration with inherit set follows doc.jitter), runs (blocks of trial types) and sessions (steps, each with a repeat count).
+One experiment's full design document (doc) and its revision. The doc holds scanner settings, display defaults, the fixation mark, design-wide jitter, the hours budget, media (pictures by sha256), prompt lists (columns + items), trial_types (phases with durations and layers; a layer value written {column} is filled from the trial's prompt item; a duration with inherit set follows doc.jitter), runs (blocks of trial types), sessions (steps, each with a repeat count) and figures (Figure builder grids: trial type ids in panel order and display options).
 
 |  |  |
 |---|---|

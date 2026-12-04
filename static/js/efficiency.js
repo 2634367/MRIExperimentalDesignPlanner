@@ -102,17 +102,10 @@ const Efficiency = {
     return [ 0 , Math.min( result.t[ result.t.length - 1 ] , Math.max( result.period + p.peak_delay , settled + 1 ) ) ];
   },
 
-  // The lowest and highest predicted response between x0 and x1, over every
-  // trace: what several charts share to draw on one scale.
-  valueRange( result , x0 , x1 ) {
-    let lo = 0;
-    let hi = 0;
-    result.traces.forEach( ( trace ) => trace.values.forEach( ( v , k ) => {
-      if ( result.t[ k ] < x0 - 1e-9 || result.t[ k ] > x1 + 1e-9 ) return;
-      if ( v < lo ) lo = v;
-      if ( v > hi ) hi = v;
-    } ) );
-    return [ lo , hi ];
+  // Where trial 1's last response has faded (its window's end, as the
+  // overlap numbers count it): how far a chart of that trial alone reaches.
+  singleTrialEnd( result ) {
+    return Math.max( 0 , ...result.traces.map( ( x ) => x.window.end ) );
   },
 
   // How long each modelled phase's response shares the scanner with others.

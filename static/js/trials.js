@@ -413,18 +413,20 @@ const Trials = {
   //   title    the exported title (default: "Predicted response: <name>")
   //   key      the chart's view key (default "resp." + id)
   //   notes    false: no numbers under the exported copy
+  //   single   trial 1 alone: its own responses, phases and label, with no
+  //            trace of trial 2 but the shading of what it shares with it
   responseSpec( doc , tt , result , options ) {
     const opts = options || {};
     const shift = opts.trim ? Efficiency.leadIn( result ) : 0;
     const at = ( x ) => Math.round( ( x - shift ) * 1000 ) / 1000;
     const vlines = [];
-    for ( let r = 0; r < result.repeats; r += 1 ) vlines.push( { x: at( r * result.period ) , label: Ui.t( "trials.resp_trial" ).replace( "{n}" , r + 1 ) , bottom: true } );
+    for ( let r = 0; r < ( opts.single ? 1 : result.repeats ); r += 1 ) vlines.push( { x: at( r * result.period ) , label: Ui.t( "trials.resp_trial" ).replace( "{n}" , r + 1 ) , bottom: true } );
     const oneTrial = Efficiency.oneTrialWindow( result , doc.hrf );
     const spec = {
       key: opts.key || "resp." + tt.id , t: result.t.map( at ) , height: 260 , zoom: true , legend: true ,
       title: opts.title != null ? opts.title : Ui.t( "trials.responses_title" ).replace( "{name}" , tt.name || "" ),
-      series: result.traces.map( ( x ) => ( { label: x.label , values: x.values } ) ),
-      bands: [].concat( ...result.traces.map( ( x , i ) => x.windows.map( ( w ) => ( { x0: at( w[ 0 ] ) , x1: at( w[ 1 ] ) , series: i , opacity: 0.13 } ) ) ) ),
+      series: result.traces.map( ( x ) => ( { label: x.label , values: opts.single ? result.t.map( ( s ) => Hrf.boxcar( s , x.onset , x.duration , doc.hrf ) ) : x.values } ) ),
+      bands: [].concat( ...result.traces.map( ( x , i ) => x.windows.slice( 0 , opts.single ? 1 : undefined ).map( ( w ) => ( { x0: at( w[ 0 ] ) , x1: at( w[ 1 ] ) , series: i , opacity: 0.13 } ) ) ) ),
       markers: result.traces.map( ( x , i ) => ( { x: at( x.peakTime ) , y: x.values[ Math.round( x.peakTime * 10 ) ] , series: i , label: Tables.f( x.peakTime - shift , 1 ) + " s" } ) ),
       vlines: vlines,
       // The time each response shares with earlier ones and with later

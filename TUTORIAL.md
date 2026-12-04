@@ -316,7 +316,7 @@ If a run's modelled phases are hard to tell apart, **Things to fix** warns. It d
 **Figure builder** puts the **Predicted response** chart of several trial types side by side in one figure, for comparing designs that differ in one thing: a 2 s, 4 s and 6 s delay, or a fixed delay against a jittered one.
 
 - **New figure**, then tick the trial types to compare. Each one is a panel, in the order listed; the arrows move them. Only trial types with a modelled phase have a response to draw.
-- **One trial** shows each panel's first trial and the start of the next, like the chart's **One trial** button.
+- **One trial** draws each panel's first trial alone, out to where its responses fade: no second trial's curves, phases or label. The time it shares with the next trial is still shaded, as the numbers count it. Off, each panel shows two trials back to back on the whole time axis.
 - **Trim lead-in** starts each panel at its first modelled phase, so a fixation or cue before it is cut off. The timing and the numbers do not change; only the view does.
 - **Same scale** gives every panel the same seconds and the same response range, so they compare by eye.
 - **Numbers under each panel** adds the response, earlier and later overlap lines.
