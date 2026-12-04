@@ -161,6 +161,7 @@ The sidebar shows the design screens once an experiment is open.
 | Setup | HRF model | The response shape every graph uses. |
 | Setup | Scanner & display | TR, dummy volumes, trigger key, Run clock starts at, keys, display, Fixation mark, Jitter, What's on screen. |
 | Setup | Report | Methods paragraph, tables, figures, downloads, Publish. |
+| Setup | Figure builder | Saved figures that put several trial types' predicted responses side by side, with lead-in trimming and a shared scale. SVG and PNG; also in the report zip. |
 | | Scanner cards | The team's shared library of sequence parameters. |
 | You | Account, Appearance, PIN, API keys | Your own settings and keys. |
 | Admin | Users, Invite links, All API keys | Who gets in. Admins only. |

@@ -75,6 +75,7 @@ const Report = {
   figures( doc ) {
     const out = Figures.all( doc );
     out.push( { name: "hrf" , make: ( light ) => HrfView.plot( doc.hrf ).svg( light ) } );
+    out.push( ...FigureBuilder.all( doc ) );
     if ( Efficiency.regressors( doc ).length ) {
       doc.runs.forEach( ( run ) => {
         const result = Efficiency.run( doc , run , this.seed );

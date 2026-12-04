@@ -13,7 +13,7 @@ BROWSER = "text/html,application/xhtml+xml,*/*;q=0.8"
 class IsAppPageTests(unittest.TestCase):
     def test_shapes(self) -> None:
         good = ["account", "experiments", "scanners/EPI-TR2000-Task", "logs", "two-factor",
-                "fmri-pilot/overview", "fmri-pilot/trials/tt_abc123", "pilot-2/report/", "a/hrf"]
+                "fmri-pilot/overview", "fmri-pilot/trials/tt_abc123", "pilot-2/report/", "a/hrf", "fmri-pilot/builder"]
         bad = ["", "nope", "account/x/y", "fmri-pilot", "fmri-pilot/nope", "Bad_Slug/overview",
                "api/overview", "account-x/overview/a/b", "s/overview", "overview/runs", "js/overview",
                "fmri--pilot/overview", "-pilot/overview"]
@@ -25,6 +25,7 @@ class IsAppPageTests(unittest.TestCase):
     def test_share_screens(self) -> None:
         self.assertTrue(pages.is_share_screen("runs"))
         self.assertTrue(pages.is_share_screen("trials", "tt_1"))
+        self.assertTrue(pages.is_share_screen("builder"))
         self.assertFalse(pages.is_share_screen("results"))
         self.assertFalse(pages.is_share_screen("account"))
 

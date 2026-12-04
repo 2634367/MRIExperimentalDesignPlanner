@@ -1,6 +1,6 @@
 // Wires the design screens together. Each screen (experiments.js,
 // overview.js, prompts.js, media.js, trials.js, runs.js, sessions.js,
-// results.js, hrfview.js, report.js) owns
+// results.js, hrfview.js, report.js, figurebuilder.js) owns
 // its own render( root ); this file decides when they run:
 //
 //   - after every change to the open experiment (Doc.on), the screen on
@@ -13,10 +13,10 @@ const Designer = {
   screens: {},
   stale: {},
   // Screens that need an open experiment.
-  docScreens: [ "overview" , "prompts" , "pictures" , "trials" , "runs" , "sessions" , "results" , "hrf" , "report" , "settings" ],
+  docScreens: [ "overview" , "prompts" , "pictures" , "trials" , "runs" , "sessions" , "results" , "hrf" , "report" , "builder" , "settings" ],
 
   register() {
-    [ Experiments , Overview , Prompts , MediaLibrary , Trials , Runs , Sessions , Results , HrfView , Report , Settings , Scanners ].forEach( ( screen ) => {
+    [ Experiments , Overview , Prompts , MediaLibrary , Trials , Runs , Sessions , Results , HrfView , Report , FigureBuilder , Settings , Scanners ].forEach( ( screen ) => {
       this.screens[ screen.name ] = screen;
       this.stale[ screen.name ] = true;
     } );

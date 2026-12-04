@@ -21,6 +21,8 @@
 //   runs[]       { tr, dummy_volumes (0 / -1: the scanner's), card, instructions, lead_in, lead_out,
 //                  blocks[{ mix[{ trial_type, count }], repeat, order, rest_after }] }
 //   sessions[]   { count, auto_break_minutes, steps[{ kind: run|scan|break, run, name, minutes, card, repeat }] }
+//   figures[]    { name, trial_types[] (ids, panel order), columns, one_trial, trim_lead_in,
+//                  same_scale, notes }: the Figure builder's saved grids of response charts
 //
 // A phase that is "modelled" is one regressor in the HRF analysis (the
 // trial's name plus the phase's), so each trial type is its own condition.
@@ -412,7 +414,23 @@ const Schema = {
         } ) ),
       } ) ),
     };
+    // A figure keeps only trial types that still exist, each once.
+    const typeIds = new Set( out.trial_types.map( ( tt ) => tt.id ) );
+    out.figures = arr( doc.figures ).map( ( fig ) => ( {
+      id: id( fig && fig.id , "fig" ) , name: str( fig && fig.name ) ,
+      trial_types: arr( fig && fig.trial_types ).filter( ( t , i , all ) => typeIds.has( t ) && all.indexOf( t ) === i ),
+      columns: Math.round( num( fig && fig.columns , 2 , 1 , 4 ) ),
+      one_trial: !( fig && fig.one_trial === false ),
+      trim_lead_in: !( fig && fig.trim_lead_in === false ),
+      same_scale: !( fig && fig.same_scale === false ),
+      notes: !( fig && fig.notes === false ),
+    } ) );
     return out;
+  },
+
+  // A saved Figure builder grid.
+  figure( name ) {
+    return { id: this.uid( "fig" ) , name: name || "" , trial_types: [] , columns: 2 , one_trial: true , trim_lead_in: true , same_scale: true , notes: true };
   },
 
   color( value , fallback ) {

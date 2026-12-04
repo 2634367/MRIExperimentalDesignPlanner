@@ -88,6 +88,33 @@ const Efficiency = {
     };
   },
 
+  // When the first modelled phase starts in a trial (0 with none): the
+  // lead-in (fixation, a cue that is not modelled) a figure may trim off.
+  leadIn( result ) {
+    return result.traces.length ? Math.min( ...result.traces.map( ( x ) => x.onset ) ) : 0;
+  },
+
+  // The "One trial" view of a trial's response chart: trial 1 and the start
+  // of the next, so its responses peak in view, out to where trial 1's last
+  // response window ends. [ x0 , x1 ] in the chart's own seconds.
+  oneTrialWindow( result , p ) {
+    const settled = Math.max( 0 , ...result.traces.map( ( x ) => Math.max( 0 , ...x.windows.map( ( w ) => w[ 1 ] ) ) ) );
+    return [ 0 , Math.min( result.t[ result.t.length - 1 ] , Math.max( result.period + p.peak_delay , settled + 1 ) ) ];
+  },
+
+  // The lowest and highest predicted response between x0 and x1, over every
+  // trace: what several charts share to draw on one scale.
+  valueRange( result , x0 , x1 ) {
+    let lo = 0;
+    let hi = 0;
+    result.traces.forEach( ( trace ) => trace.values.forEach( ( v , k ) => {
+      if ( result.t[ k ] < x0 - 1e-9 || result.t[ k ] > x1 + 1e-9 ) return;
+      if ( v < lo ) lo = v;
+      if ( v > hi ) hi = v;
+    } ) );
+    return [ lo , hi ];
+  },
+
   // How long each modelled phase's response shares the scanner with others.
   // The trial sits among copies of itself, one period apart, as many before
   // and after as any response can reach, so its neighbours are on both sides. A phase's window runs

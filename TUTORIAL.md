@@ -311,6 +311,19 @@ If a run's modelled phases are hard to tell apart, **Things to fix** warns. It d
 
 **Efficiency draw** is the seed for the efficiency numbers in the report.
 
+## Figure builder
+
+**Figure builder** puts the **Predicted response** chart of several trial types side by side in one figure, for comparing designs that differ in one thing: a 2 s, 4 s and 6 s delay, or a fixed delay against a jittered one.
+
+- **New figure**, then tick the trial types to compare. Each one is a panel, in the order listed; the arrows move them. Only trial types with a modelled phase have a response to draw.
+- **One trial** shows each panel's first trial and the start of the next, like the chart's **One trial** button.
+- **Trim lead-in** starts each panel at its first modelled phase, so a fixation or cue before it is cut off. The timing and the numbers do not change; only the view does.
+- **Same scale** gives every panel the same seconds and the same response range, so they compare by eye.
+- **Numbers under each panel** adds the response, earlier and later overlap lines.
+- **Panels per row** sets the grid. **Title** goes above it.
+
+The preview is the download. **SVG** and **PNG** save the whole figure. Figures are saved with the design, and each one with a panel goes in the report zip as `figure-<title>`.
+
 ## Publish
 
 **Locked order** is where the randomness gets decided, once. **Shuffle** picks the order, every jitter and every item, saves that in the design, and publishes it. From then on Publish and the run dialog use that order, for everyone, until you press **Shuffle again**, which asks first. Runs already played keep their own order in their records.

@@ -369,48 +369,15 @@ const Trials = {
     stat( Ui.t( "trials.resp_span" ) , Tables.f( doc.hrf.span , 0 ) + " s" , Ui.t( "trials.resp_span_sub" ) );
     body.appendChild( stats );
 
-    const vlines = [];
-    for ( let r = 0; r < result.repeats; r += 1 ) vlines.push( { x: r * result.period , label: Ui.t( "trials.resp_trial" ).replace( "{n}" , r + 1 ) , bottom: true } );
     const responsesName = "responses-" + ( tt.name || tt.id );
     let shareTimer = 0;
-    const plot = Charts.linePlot( {
-      key: "resp." + tt.id , t: result.t , height: 260 , zoom: true , legend: true ,
-      title: Ui.t( "trials.responses_title" ).replace( "{name}" , tt.name || "" ),
-      series: result.traces.map( ( x ) => ( { label: x.label , values: x.values } ) ),
-      bands: [].concat( ...result.traces.map( ( x , i ) => x.windows.map( ( w ) => ( { x0: w[ 0 ] , x1: w[ 1 ] , series: i , opacity: 0.13 } ) ) ) ),
-      markers: result.traces.map( ( x , i ) => ( { x: x.peakTime , y: x.values[ Math.round( x.peakTime * 10 ) ] , series: i , label: Tables.f( x.peakTime , 1 ) + " s" } ) ),
-      vlines: vlines,
-      // The time each response shares with earlier ones and with later
-      // trials', shaded as on the trial figure: trial 1 only, the trial the
-      // numbers under the chart describe (a later trial's "earlier" fill
-      // would lie on top of trial 1's "later" fill).
-      areas: [].concat( ...Efficiency.responseFills( result , doc.hrf ).filter( ( f ) => f.r === 0 ).map( ( f ) => [
-        { values: f.earlier , color: { light: Figures.SHADE.light.earlier , dark: Figures.SHADE.dark.earlier } , series: f.j },
-        { values: f.next , color: { light: Figures.SHADE.light.next , dark: Figures.SHADE.dark.next } , series: f.j },
-      ] ) ).filter( ( a ) => a.values.some( ( v ) => v !== 0 ) ),
-      keys: [
-        { label: Ui.t( "figures.hrf_earlier" ) , color: { light: Figures.SHADE.light.earlier , dark: Figures.SHADE.dark.earlier } },
-        { label: Ui.t( "figures.hrf_next" ) , color: { light: Figures.SHADE.light.next , dark: Figures.SHADE.dark.next } },
-      ],
-      // The figure's numbers, one line per phase, under a downloaded copy.
-      notes: result.traces.map( ( trace , j ) => ( { series: j , text: Ui.t( "figures.hrf_row" )
-        .replace( "{phase}" , trace.label )
-        .replace( "{window}" , Charts.number( Math.round( trace.window.seconds * 10 ) / 10 ) )
-        .replace( "{earlier}" , Charts.number( Math.round( trace.fromEarlier.fraction * 1000 ) / 10 ) ).replace( "{es}" , Charts.number( Math.round( trace.fromEarlier.seconds * 10 ) / 10 ) )
-        .replace( "{next}" , Charts.number( Math.round( trace.intoNext.fraction * 1000 ) / 10 ) ).replace( "{ns}" , Charts.number( Math.round( trace.intoNext.seconds * 10 ) / 10 ) ) } ) ),
-      // Trial 1 and the start of the next, so its responses peak in view,
-      // out to where trial 1's last response window ends (its shading too).
-      buttons: [ { text: Ui.t( "trials.resp_one_trial" ) , icon: "crop" , run: ( view ) => {
-        const settled = Math.max( 0 , ...result.traces.map( ( x ) => Math.max( 0 , ...x.windows.map( ( w ) => w[ 1 ] ) ) ) );
-        view.x0 = 0;
-        view.x1 = Math.min( result.t[ result.t.length - 1 ] , Math.max( result.period + doc.hrf.peak_delay , settled + 1 ) );
-      } } ],
+    const plot = Charts.linePlot( Object.assign( this.responseSpec( doc , tt , result ) , {
       // The links' address shows the window last set, as a click downloads.
       onDraw: () => {
         window.clearTimeout( shareTimer );
         shareTimer = window.setTimeout( () => { if ( plot ) Charts.share( responsesName , () => plot.svg( true , true ) ); } , 800 );
       },
-    } );
+    } ) );
     body.appendChild( plot.element );
     body.appendChild( Charts.downloads( ( light ) => plot.svg( light , true ) , responsesName , ( file ) => Charts.figureAddress( file ) ) );
     body.appendChild( Ui.muted( Ui.t( "trials.responses_caption" ) , "mt-2" ) );
@@ -434,6 +401,60 @@ const Trials = {
       } , { class: "mt-2" } ) );
     }
     return card;
+  },
+
+  // The "Predicted response" chart of one trial type (Charts.linePlot spec),
+  // from result = Efficiency.trial( doc , tt , 2 ). The Trial types screen
+  // draws it as it is; the Figure builder passes options:
+  //   trim     shift the time axis so the first modelled phase starts at 0
+  //            (Efficiency.leadIn), so the lead-in falls outside the view
+  //   window   [ x0 , x1 ] the view opens on, in the shifted seconds
+  //   y        [ lo , hi ] a fixed value range, shared between panels
+  //   title    the exported title (default: "Predicted response: <name>")
+  //   key      the chart's view key (default "resp." + id)
+  //   notes    false: no numbers under the exported copy
+  responseSpec( doc , tt , result , options ) {
+    const opts = options || {};
+    const shift = opts.trim ? Efficiency.leadIn( result ) : 0;
+    const at = ( x ) => Math.round( ( x - shift ) * 1000 ) / 1000;
+    const vlines = [];
+    for ( let r = 0; r < result.repeats; r += 1 ) vlines.push( { x: at( r * result.period ) , label: Ui.t( "trials.resp_trial" ).replace( "{n}" , r + 1 ) , bottom: true } );
+    const oneTrial = Efficiency.oneTrialWindow( result , doc.hrf );
+    const spec = {
+      key: opts.key || "resp." + tt.id , t: result.t.map( at ) , height: 260 , zoom: true , legend: true ,
+      title: opts.title != null ? opts.title : Ui.t( "trials.responses_title" ).replace( "{name}" , tt.name || "" ),
+      series: result.traces.map( ( x ) => ( { label: x.label , values: x.values } ) ),
+      bands: [].concat( ...result.traces.map( ( x , i ) => x.windows.map( ( w ) => ( { x0: at( w[ 0 ] ) , x1: at( w[ 1 ] ) , series: i , opacity: 0.13 } ) ) ) ),
+      markers: result.traces.map( ( x , i ) => ( { x: at( x.peakTime ) , y: x.values[ Math.round( x.peakTime * 10 ) ] , series: i , label: Tables.f( x.peakTime - shift , 1 ) + " s" } ) ),
+      vlines: vlines,
+      // The time each response shares with earlier ones and with later
+      // trials', shaded as on the trial figure: trial 1 only, the trial the
+      // numbers under the chart describe (a later trial's "earlier" fill
+      // would lie on top of trial 1's "later" fill).
+      areas: [].concat( ...Efficiency.responseFills( result , doc.hrf ).filter( ( f ) => f.r === 0 ).map( ( f ) => [
+        { values: f.earlier , color: { light: Figures.SHADE.light.earlier , dark: Figures.SHADE.dark.earlier } , series: f.j },
+        { values: f.next , color: { light: Figures.SHADE.light.next , dark: Figures.SHADE.dark.next } , series: f.j },
+      ] ) ).filter( ( a ) => a.values.some( ( v ) => v !== 0 ) ),
+      keys: [
+        { label: Ui.t( "figures.hrf_earlier" ) , color: { light: Figures.SHADE.light.earlier , dark: Figures.SHADE.dark.earlier } },
+        { label: Ui.t( "figures.hrf_next" ) , color: { light: Figures.SHADE.light.next , dark: Figures.SHADE.dark.next } },
+      ],
+      // The figure's numbers, one line per phase, under a downloaded copy.
+      notes: opts.notes === false ? [] : result.traces.map( ( trace , j ) => ( { series: j , text: Ui.t( "figures.hrf_row" )
+        .replace( "{phase}" , trace.label )
+        .replace( "{window}" , Charts.number( Math.round( trace.window.seconds * 10 ) / 10 ) )
+        .replace( "{earlier}" , Charts.number( Math.round( trace.fromEarlier.fraction * 1000 ) / 10 ) ).replace( "{es}" , Charts.number( Math.round( trace.fromEarlier.seconds * 10 ) / 10 ) )
+        .replace( "{next}" , Charts.number( Math.round( trace.intoNext.fraction * 1000 ) / 10 ) ).replace( "{ns}" , Charts.number( Math.round( trace.intoNext.seconds * 10 ) / 10 ) ) } ) ),
+      // Trial 1 and the start of the next, so its responses peak in view,
+      // out to where trial 1's last response window ends (its shading too).
+      buttons: [ { text: Ui.t( "trials.resp_one_trial" ) , icon: "crop" , run: ( view ) => {
+        view.x0 = 0;
+        view.x1 = at( oneTrial[ 1 ] );
+      } } ],
+    };
+    if ( opts.window ) spec.window = opts.window;
+    if ( opts.y ) spec.y = opts.y;
+    return spec;
   },
 
   durationEditor( phase , key , editPhase ) {

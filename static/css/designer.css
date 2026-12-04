@@ -250,6 +250,8 @@ details.ed-section:not([open]) > summary.ed-section-head { border-bottom: 0; }
 .jitter-details > summary { cursor: pointer; color: var(--app-accent); width: fit-content; }
 .report-seed { width: 7rem; }
 .report-picker { flex: 1 1 16rem; min-width: 0; max-width: 32rem; }
+/* The Figure builder's trial types: a long design scrolls in place, so the preview stays near. */
+.builder-types { max-height: 22rem; overflow-y: auto; }
 .figure-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr)); gap: 1rem; }
 .step-auto { opacity: 0.85; }
 .step-off .step-kind, .step-off .step-what, .step-off .step-min { opacity: 0.45; }

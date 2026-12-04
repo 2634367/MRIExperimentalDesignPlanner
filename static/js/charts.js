@@ -72,7 +72,8 @@ const Charts = {
   //         between 0 and values, under the curves),
   //         keys[{ label, color{ light, dark }, opacity? }] (legend swatches for areas),
   //         notes[{ text, series? }] (lines of numbers under an exported copy only),
-  //         buttons[{ text, icon, run(view) }], light (bool), width?, hideKey? }
+  //         buttons[{ text, icon, run(view) }], light (bool), width?, hideKey?,
+  //         window?[ x0, x1 ] (the view it opens on), y?[ lo, hi ] (a fixed value range) }
   // Returns { element, svg(light, visible), shown(i), setShown(i, on), onChange(fn) } --
   // svg() draws a fresh copy for export, without the curves hidden on screen.
   linePlot( spec ) {
@@ -82,7 +83,9 @@ const Charts = {
     const t = spec.t;
     const full = [ t[ 0 ] , t[ t.length - 1 ] ];
     const saved = spec.key && this.views.get( spec.key );
-    const view = saved && saved.full[ 0 ] === full[ 0 ] && saved.full[ 1 ] === full[ 1 ] ? saved : { x0: full[ 0 ] , x1: full[ 1 ] , full: full };
+    // spec.window, if given, is the view a chart opens on ([ x0 , x1 ]).
+    const start = spec.window ? [ Math.max( full[ 0 ] , spec.window[ 0 ] ) , Math.min( full[ 1 ] , spec.window[ 1 ] ) ] : full;
+    const view = saved && saved.full[ 0 ] === full[ 0 ] && saved.full[ 1 ] === full[ 1 ] ? saved : { x0: start[ 0 ] , x1: start[ 1 ] , full: full };
     const remember = () => { if ( spec.key ) this.views.set( spec.key , view ); };
     // Clicking a legend item (or a table's checkbox) hides or shows a curve.
     const hideKey = spec.hideKey || spec.key;
@@ -270,9 +273,11 @@ const Charts = {
     const ph = height - pad.top - pad.bottom;
     const t = spec.t;
     const color = ( i ) => spec.series[ i ].color || pal.series[ i % pal.series.length ];
-    let lo = 0;
-    let hi = 0;
-    spec.series.forEach( ( s , i ) => shown( i ) && s.values.forEach( ( v , k ) => {
+    // spec.y, if given, fixes the value range ([ lo , hi ]), so charts
+    // drawn side by side share one scale; otherwise it fits what is in view.
+    let lo = spec.y ? Math.min( 0 , spec.y[ 0 ] ) : 0;
+    let hi = spec.y ? Math.max( 0 , spec.y[ 1 ] ) : 0;
+    if ( !spec.y ) spec.series.forEach( ( s , i ) => shown( i ) && s.values.forEach( ( v , k ) => {
       if ( t[ k ] < view.x0 || t[ k ] > view.x1 ) return;
       if ( v < lo ) lo = v;
       if ( v > hi ) hi = v;
@@ -634,6 +639,7 @@ const Charts = {
       if ( doc !== Doc.doc ) return;
       const list = Figures.all( doc );
       list.push( { name: "hrf" , make: ( light ) => HrfView.plot( doc.hrf ).svg( light ) } );
+      if ( typeof FigureBuilder !== "undefined" ) list.push( ...FigureBuilder.all( doc ) );
       list.forEach( ( f ) => {
         try {
           const svg = f.make( true );

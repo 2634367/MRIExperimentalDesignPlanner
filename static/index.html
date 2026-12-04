@@ -87,6 +87,7 @@
                 <a class="nav-link" href="/hrf" data-nav="hrf"><i class="bi bi-activity" aria-hidden="true"></i><span data-i18n="nav.hrf"></span></a>
                 <a class="nav-link" href="/settings" data-nav="settings"><i class="bi bi-sliders" aria-hidden="true"></i><span data-i18n="nav.settings"></span></a>
                 <a class="nav-link" href="/report" data-nav="report"><i class="bi bi-file-earmark-text" aria-hidden="true"></i><span data-i18n="nav.report"></span></a>
+                <a class="nav-link" href="/builder" data-nav="builder"><i class="bi bi-grid-1x2" aria-hidden="true"></i><span data-i18n="nav.builder"></span></a>
               </div>
             </div>
             <!-- The card library is the team's, not the experiment's: with no
@@ -326,6 +327,12 @@
           <div class="card-body">
             <h2 class="h4 card-title" data-i18n="report.heading"></h2>
             <div id="screen-report"></div>
+          </div>
+        </section>
+        <section class="card view view-designer view-sections" data-view="builder" hidden>
+          <div class="card-body">
+            <h2 class="h4 card-title" data-i18n="builder.heading"></h2>
+            <div id="screen-builder"></div>
           </div>
         </section>
         <section class="card view view-designer view-sections" data-view="settings" hidden>
@@ -1484,6 +1491,7 @@
   <script src="/js/sessions.js"></script>
   <script src="/js/hrfview.js"></script>
   <script src="/js/report.js"></script>
+  <script src="/js/figurebuilder.js"></script>
   <script src="/js/results.js"></script>
   <script src="/js/scanners.js"></script>
   <script src="/js/designer.js"></script>

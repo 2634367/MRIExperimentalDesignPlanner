@@ -42,7 +42,8 @@ DOC_GUIDE = (
     "The doc holds scanner settings, display defaults, the fixation mark, design-wide jitter, the hours budget, media "
     "(pictures by sha256), prompt lists (columns + items), trial_types (phases with durations and layers; a layer value "
     "written {column} is filled from the trial's prompt item; a duration with inherit set follows doc.jitter), runs "
-    "(blocks of trial types) and sessions (steps, each with a repeat count)."
+    "(blocks of trial types), sessions (steps, each with a repeat count) and figures (Figure builder grids: trial type ids "
+    "in panel order and display options)."
 )
 ACTION_GUIDE = (
     "action is <thing>.<verb>: things are list, item, trial, phase, run, block, session, step; verbs are add (fields; "
