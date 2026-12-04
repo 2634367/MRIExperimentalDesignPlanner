@@ -61,7 +61,7 @@ const Figures = {
   // The screen a layer list makes, in a box x, y, w, h: the same geometry as
   // display.js, in plain SVG so it survives being saved.
   screen( svg , pal , doc , x , y , w , h , layers ) {
-    const clip = "screen" + Math.random().toString( 36 ).slice( 2 , 8 );
+    const clip = Charts.uid( "screen" );
     const path = Charts.node( "clipPath" , { id: clip } , Charts.node( "defs" , {} , svg ) );
     Charts.node( "rect" , { x: x , y: y , width: w , height: h , rx: 3 } , path );
     Charts.node( "rect" , { x: x , y: y , width: w , height: h , rx: 3 , fill: doc.display.background } , svg );
@@ -126,7 +126,7 @@ const Figures = {
 
   hatch( svg , pal ) {
     const defs = Charts.node( "defs" , {} , svg );
-    const id = "hatch" + Math.random().toString( 36 ).slice( 2 , 8 );
+    const id = Charts.uid( "hatch" );
     const pattern = Charts.node( "pattern" , { id: id , width: 6 , height: 6 , patternUnits: "userSpaceOnUse" , patternTransform: "rotate(45)" } , defs );
     Charts.node( "line" , { x1: 0 , y1: 0 , x2: 0 , y2: 6 , stroke: pal.background , "stroke-width": 2 , "stroke-opacity": 0.45 } , pattern );
     return "url(#" + id + ")";
@@ -272,7 +272,7 @@ const Figures = {
   nextTrials( svg , pal , hatch , parts , total , view , X , bar , panel ) {
     if ( !( total > 0 ) ) return;
     const defs = Charts.node( "defs" , {} , svg );
-    const id = "clip" + Math.random().toString( 36 ).slice( 2 , 8 );
+    const id = Charts.uid( "clip" );
     const clip = Charts.node( "clipPath" , { id: id } , defs );
     Charts.node( "rect" , { x: X( total ) , y: bar - 20 , width: Math.max( 0 , X( view ) - X( total ) + 1 ) , height: 64 } , clip );
     const group = Charts.node( "g" , { "clip-path": "url(#" + id + ")" } , svg );

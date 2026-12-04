@@ -292,7 +292,7 @@ const Charts = {
     hi += labelled ? Math.max( margin , ( hi - lo ) * 20 / Math.max( 1 , ph - 20 ) ) : margin;
     const X = ( x ) => pad.left + ( ( x - view.x0 ) / ( view.x1 - view.x0 ) ) * pw;
     const Y = ( y ) => pad.top + ( 1 - ( y - lo ) / ( hi - lo ) ) * ph;
-    const clipId = "clip" + Math.random().toString( 36 ).slice( 2 , 8 );
+    const clipId = this.uid( "clip" );
     const defs = this.node( "defs" , {} , svg );
     this.node( "rect" , { x: pad.left , y: pad.top , width: pw , height: ph } , this.node( "clipPath" , { id: clipId } , defs ) );
 
@@ -452,8 +452,21 @@ const Charts = {
 
   // -- export ---------------------------------------------------------------
 
+  // An id for a clip path or pattern inside a drawing. On a page it must
+  // differ from every other drawing's, so it is random; serialize() numbers
+  // them in order, so the same drawing always gives the same file (and the
+  // same hash: syncOne then sends only figures that changed).
+  uid( prefix ) {
+    return "uid-" + prefix + "-" + Math.random().toString( 36 ).slice( 2 , 10 );
+  },
+
   serialize( svg ) {
-    return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString( svg );
+    const ids = new Map();
+    const text = new XMLSerializer().serializeToString( svg ).replace( /uid-([a-z]+)-[a-z0-9]+/g , ( whole , prefix ) => {
+      if ( !ids.has( whole ) ) ids.set( whole , prefix + ( ids.size + 1 ) );
+      return ids.get( whole );
+    } );
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + text;
   },
 
   // An SVG drawn onto a canvas at scale x its size, as a PNG Blob. The SVG
