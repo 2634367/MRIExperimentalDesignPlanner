@@ -22,7 +22,7 @@
 //                  blocks[{ mix[{ trial_type, count }], repeat, order, rest_after }] }
 //   sessions[]   { count, auto_break_minutes, steps[{ kind: run|scan|break, run, name, minutes, card, repeat }] }
 //   figures[]    { name, trial_types[] (ids, panel order), columns, one_trial, trim_lead_in,
-//                  same_scale, notes }: the Figure builder's saved grids of response charts
+//                  same_scale, notes, color_key }: the Figure builder's saved grids of response charts
 //
 // A phase that is "modelled" is one regressor in the HRF analysis (the
 // trial's name plus the phase's), so each trial type is its own condition.
@@ -424,13 +424,14 @@ const Schema = {
       trim_lead_in: !( fig && fig.trim_lead_in === false ),
       same_scale: !( fig && fig.same_scale === false ),
       notes: !( fig && fig.notes === false ),
+      color_key: !( fig && fig.color_key === false ),
     } ) );
     return out;
   },
 
   // A saved Figure builder grid.
   figure( name ) {
-    return { id: this.uid( "fig" ) , name: name || "" , trial_types: [] , columns: 2 , one_trial: true , trim_lead_in: true , same_scale: true , notes: true };
+    return { id: this.uid( "fig" ) , name: name || "" , trial_types: [] , columns: 2 , one_trial: true , trim_lead_in: true , same_scale: true , notes: true , color_key: true };
   },
 
   color( value , fallback ) {

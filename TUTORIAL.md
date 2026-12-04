@@ -319,6 +319,7 @@ If a run's modelled phases are hard to tell apart, **Things to fix** warns. It d
 - **One trial** draws each panel's first trial alone, out to where its responses fade: no second trial's curves, phases or label. The time it shares with the next trial is still shaded, as the numbers count it. Off, each panel shows two trials back to back on the whole time axis.
 - **Trim lead-in** starts each panel at its first modelled phase, so a fixation or cue before it is cut off. The timing and the numbers do not change; only the view does.
 - **Same scale** gives every panel the same seconds and the same response range, so they compare by eye.
+- **Show color key** adds the legend row under each panel: the curve names and what the shading means. Off, the panels lose that row and nothing else; the numbers keep their colour swatches.
 - **Numbers under each panel** adds the response, earlier and later overlap lines.
 - **Panels per row** sets the grid. **Title** goes above it.
 

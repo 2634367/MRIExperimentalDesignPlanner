@@ -480,8 +480,9 @@ check( "the lead-in ends where the first modelled phase starts" , run( "Efficien
 check( "a trial with nothing modelled has no lead-in" , run( "Efficiency.leadIn( Efficiency.trial( ovDoc , { id: 'n' , name: 'n' , phases: [ ovPhase( 'fix' , 2 , false ) ] } , 2 ) ) === 0" ) );
 check( "one trial opens at 0 and reaches past the period" , run( "var w = Efficiency.oneTrialWindow( fbResult , ovDoc.hrf ); w[ 0 ] === 0 && w[ 1 ] >= fbResult.period && w[ 1 ] <= fbResult.t[ fbResult.t.length - 1 ]" ) );
 check( "trial 1 alone reaches as far as its last response lasts" , run( "Efficiency.singleTrialEnd( fbResult ) === Math.max( ...fbResult.traces.map( ( x ) => x.window.end ) ) && Efficiency.singleTrialEnd( fbResult ) > fbResult.traces[ 1 ].onset" ) );
-check( "a figure starts with every option on" , run( "var fbDoc = Schema.normalise( { trial_types: [ { id: 'a' } , { id: 'b' } ] , figures: [ { name: 'F' } ] } ); var fb = fbDoc.figures[ 0 ]; fb.columns === 2 && fb.one_trial && fb.trim_lead_in && fb.same_scale && fb.notes && fb.id.length > 0" ) );
+check( "a figure starts with every option on" , run( "var fbDoc = Schema.normalise( { trial_types: [ { id: 'a' } , { id: 'b' } ] , figures: [ { name: 'F' } ] } ); var fb = fbDoc.figures[ 0 ]; fb.columns === 2 && fb.one_trial && fb.trim_lead_in && fb.same_scale && fb.notes && fb.color_key && fb.id.length > 0" ) );
 check( "a figure keeps existing trial types once, in order" , run( "JSON.stringify( Schema.normalise( { trial_types: [ { id: 'a' } , { id: 'b' } ] , figures: [ { trial_types: [ 'b' , 'gone' , 'a' , 'b' ] , columns: 9 , trim_lead_in: false } ] } ).figures[ 0 ] ) .includes( '\"trial_types\":[\"b\",\"a\"],\"columns\":4,\"one_trial\":true,\"trim_lead_in\":false' )" ) );
+check( "a figure can hide its color key" , run( "Schema.normalise( { figures: [ { color_key: false } ] } ).figures[ 0 ].color_key === false" ) );
 check( "a document without figures has none" , run( "Schema.normalise( {} ).figures.length === 0" ) );
 
 if ( failures.length ) {

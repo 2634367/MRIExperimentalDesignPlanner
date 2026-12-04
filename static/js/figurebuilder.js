@@ -12,6 +12,7 @@
 //                 off; the timing, and so the numbers, are unchanged
 //   same_scale    every panel spans the same seconds and the same values
 //   notes         the numbers under each panel
+//   color_key     the legend row under each panel (curve names, shading)
 //   columns       panels per row
 //
 // The figure is one SVG, the same on screen and in the download; the report
@@ -73,7 +74,7 @@ const FigureBuilder = {
       tt: p.tt,
       spec: Trials.responseSpec( doc , p.tt , p.result , {
         trim: fig.trim_lead_in , window: [ 0 , p.x1 ] , title: p.tt.name || Ui.t( "trials.unnamed" ) ,
-        key: "builder." + fig.id + "." + p.tt.id , notes: fig.notes , single: fig.one_trial,
+        key: "builder." + fig.id + "." + p.tt.id , notes: fig.notes , colorKey: fig.color_key , single: fig.one_trial,
       } ),
       x1: p.x1,
     } ) );
@@ -183,6 +184,7 @@ const FigureBuilder = {
       Ui.check( fig.one_trial , Ui.t( "builder.one_trial" ) , ( v ) => this.edit( changed , ( f ) => { f.one_trial = v; } ) , { key: "fig.onetrial" } ),
       Ui.check( fig.trim_lead_in , Ui.t( "builder.trim_lead_in" ) , ( v ) => this.edit( changed , ( f ) => { f.trim_lead_in = v; } ) , { key: "fig.trim" } ),
       Ui.check( fig.same_scale , Ui.t( "builder.same_scale" ) , ( v ) => this.edit( changed , ( f ) => { f.same_scale = v; } ) , { key: "fig.scale" } ),
+      Ui.check( fig.color_key , Ui.t( "builder.color_key" ) , ( v ) => this.edit( changed , ( f ) => { f.color_key = v; } ) , { key: "fig.colorkey" } ),
       Ui.check( fig.notes , Ui.t( "builder.notes" ) , ( v ) => this.edit( changed , ( f ) => { f.notes = v; } ) , { key: "fig.notes" } ),
     ] } );
     box.appendChild( Ui.section( Ui.t( "builder.section_figure" ) , [

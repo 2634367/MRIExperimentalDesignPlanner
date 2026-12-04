@@ -73,7 +73,8 @@ const Charts = {
   //         keys[{ label, color{ light, dark }, opacity? }] (legend swatches for areas),
   //         notes[{ text, series? }] (lines of numbers under an exported copy only),
   //         buttons[{ text, icon, run(view) }], light (bool), width?, hideKey?,
-  //         window?[ x0, x1 ] (the view it opens on), y?[ lo, hi ] (a fixed value range) }
+  //         window?[ x0, x1 ] (the view it opens on), y?[ lo, hi ] (a fixed value range),
+  //         colorKey? (false: no legend row on an exported copy) }
   // Returns { element, svg(light, visible), shown(i), setShown(i, on), onChange(fn) } --
   // svg() draws a fresh copy for export, without the curves hidden on screen.
   linePlot( spec ) {
@@ -262,7 +263,7 @@ const Charts = {
     const notes = exporting ? ( spec.notes || [] ).filter( ( n ) => shown( n.series ) ) : [];
     const notesHeight = notes.length ? notes.length * 18 + 8 : 0;
     const height = ( spec.height || 260 ) + notesHeight;
-    const legendRows = exporting && ( spec.series.length - hidden.size > 1 || ( spec.keys || [] ).length ) ? 1 : 0;
+    const legendRows = exporting && spec.colorKey !== false && ( spec.series.length - hidden.size > 1 || ( spec.keys || [] ).length ) ? 1 : 0;
     const pad = { left: 52 , right: 16 , top: 14 , bottom: 34 + legendRows * 20 + notesHeight };
     const svg = this.svg( width , height , pal );
     if ( spec.title && exporting ) {

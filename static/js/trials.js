@@ -413,6 +413,7 @@ const Trials = {
   //   title    the exported title (default: "Predicted response: <name>")
   //   key      the chart's view key (default "resp." + id)
   //   notes    false: no numbers under the exported copy
+  //   colorKey false: no legend row (curve names, shading) on the exported copy
   //   single   trial 1 alone: its own responses, phases and label, with no
   //            trace of trial 2 but the shading of what it shares with it
   responseSpec( doc , tt , result , options ) {
@@ -456,6 +457,7 @@ const Trials = {
     };
     if ( opts.window ) spec.window = opts.window;
     if ( opts.y ) spec.y = opts.y;
+    if ( opts.colorKey === false ) spec.colorKey = false;
     return spec;
   },
 
