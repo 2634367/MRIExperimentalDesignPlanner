@@ -471,8 +471,14 @@ const shadedSeconds = ( fill ) => fill.filter( ( v ) => v !== 0 ).length * 0.05;
 check( "the numbers count only the time the shading shows" , fine.fills.every( ( f ) => Math.abs( shadedSeconds( f.earlier ) - fineTraces[ f.j ].fromEarlier.seconds ) <= 0.2 && Math.abs( shadedSeconds( f.next ) - fineTraces[ f.j ].intoNext.seconds ) <= 0.2 ) );
 const cardFills = run( "Efficiency.responseFills( ovTight , ovDoc.hrf )" );
 const cardTraces = run( "ovTight.traces.map( ( x ) => x.values )" );
-check( "the response chart's shading stays under its curves" , cardFills.length === cardTraces.length * run( "ovTight.repeats" ) && cardFills.every( ( f ) => f.earlier.every( ( v , k ) => Math.abs( v ) <= Math.abs( cardTraces[ f.j ][ k ] ) + 1e-6 ) && f.next.every( ( v , k ) => Math.abs( v ) <= Math.abs( cardTraces[ f.j ][ k ] ) + 1e-6 ) ) );
-check( "the response chart shades some overlap, and none from before trial 1" , cardFills.some( ( f ) => f.earlier.some( ( v ) => v !== 0 ) ) && cardFills.filter( ( f ) => f.r === 0 && f.j === 0 ).every( ( f ) => f.earlier.every( ( v ) => v === 0 ) ) );
+// The chart draws trial 1's fills (r = 0), under curves that start from rest.
+const cardFirst = cardFills.filter( ( f ) => f.r === 0 );
+check( "the response chart's shading stays under its curves" , cardFills.length === cardTraces.length * run( "ovTight.repeats" ) && cardFirst.every( ( f ) => f.earlier.every( ( v , k ) => Math.abs( v ) <= Math.abs( cardTraces[ f.j ][ k ] ) + 1e-6 ) && f.next.every( ( v , k ) => Math.abs( v ) <= Math.abs( cardTraces[ f.j ][ k ] ) + 1e-6 ) ) );
+// Trial 1 sits among the trials of a run: its shading counts the trial
+// before it, as its numbers do, so the two agree.
+check( "the response chart shades what trial 1's numbers count, the trial before included" , cardFirst.every( ( f ) => Math.abs( f.earlier.filter( ( v ) => v !== 0 ).length * 0.1 - fineTraces[ f.j ].fromEarlier.seconds ) <= 0.2 && Math.abs( f.next.filter( ( v ) => v !== 0 ).length * 0.1 - fineTraces[ f.j ].intoNext.seconds ) <= 0.2 ) );
+check( "the response chart draws the trials around trial 1, dashed" , run( "Efficiency.neighbourCurves( ovTight , ovDoc.hrf , 1 )" ).some( ( c ) => c.r < 0 ) && run( "Efficiency.neighbourCurves( ovTight , ovDoc.hrf , 1 )" ).some( ( c ) => c.r > 0 ) );
+check( "each trace says how long its response is above the level" , fineTraces.every( ( x ) => x.present.seconds > 0 && x.present.seconds <= x.window.seconds && x.present.from > 0 ) );
 
 // The Figure builder's panels (static/js/figurebuilder.js).
 run( "var fbType = { id: 'fb' , name: 'fb' , phases: [ ovPhase( 'fix' , 3 , false ) , ovPhase( 'q' , 2 , true ) , ovPhase( 'delay' , 4 , false ) , ovPhase( 'a' , 2 , true ) ] }; var fbResult = Efficiency.trial( ovDoc , fbType , 2 );" );

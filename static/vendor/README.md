@@ -38,9 +38,12 @@ Commit what lands here. It is part of the app, not a build artifact.
 | `qrcode.js` | qrcode-generator 1.4.4 (MIT), for the two-factor setup screen |
 | `marked/marked.min.js` | marked 15.0.12 (MIT): Markdown to HTML for the /docs pages |
 | `dompurify/purify.min.js` | DOMPurify 3.2.6: sanitises that HTML before it touches the page |
+| `katex/katex.min.js`, `katex/katex.min.css`, `katex/fonts/*.woff2` | KaTeX 0.16.22 (MIT): renders the HRF formula on the HRF model screen |
+| `katex/contrib/mhchem.min.js` | KaTeX's mhchem extension (`\ce{...}`, `\pu{...}`), always loaded with KaTeX |
 
-The icon stylesheet loads its font from `fonts/` next to it, so keep that
-layout. To upgrade, delete these files and fetch the new version:
+The icon stylesheet loads its font from `fonts/` next to it, and KaTeX's
+stylesheet loads its fonts from `katex/fonts/`, so keep that layout. Only the
+`.woff2` fonts are kept; every browser the app supports picks those first. To upgrade, delete these files and fetch the new version:
 
 ```bash
 misc/vendor.sh https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.8/css/bootstrap.min.css
@@ -51,4 +54,9 @@ misc/vendor.sh https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.13.1/fon
 misc/vendor.sh https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js qrcode.js
 misc/vendor.sh https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js marked/marked.min.js
 misc/vendor.sh https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js dompurify/purify.min.js
+K=https://cdn.jsdelivr.net/npm/katex@0.16.22/dist
+misc/vendor.sh $K/katex.min.js katex/katex.min.js
+misc/vendor.sh $K/katex.min.css katex/katex.min.css
+misc/vendor.sh $K/contrib/mhchem.min.js katex/contrib/mhchem.min.js
+for f in $( grep -o 'fonts/KaTeX_[A-Za-z0-9-]*\.woff2' static/vendor/katex/katex.min.css | sort -u ); do misc/vendor.sh $K/$f katex/$f; done
 ```

@@ -70,7 +70,10 @@ const Charts = {
   //         onDraw() (after each redraw: a zoom, pan, resize or curve toggle),
   //         areas[{ values[], color{ light, dark }, opacity?, series? }] (filled
   //         between 0 and values, under the curves),
-  //         keys[{ label, color{ light, dark }, opacity? }] (legend swatches for areas),
+  //         ghosts[{ values[], series }] (faint dashed curves in a series' colour,
+  //         hidden with it, not in the legend or the readout),
+  //         keys[{ label, color{ light, dark }, opacity?, dash? }] (legend swatches for
+  //         areas; dash: a dashed line in the text colour, for the ghosts),
   //         notes[{ text, series? }] (lines of numbers under an exported copy only),
   //         buttons[{ text, icon, run(view) }], light (bool), width?, hideKey?,
   //         window?[ x0, x1 ] (the view it opens on), y?[ lo, hi ] (a fixed value range),
@@ -200,8 +203,14 @@ const Charts = {
         const swatch = Dom.el( "span" , { class: "swatch" } );
         // Like the areas it names: the same opacity and an edge in the colour.
         const tone = this.tone( k.color , pal );
-        swatch.style.background = "color-mix(in srgb, " + tone + " " + Math.round( ( k.opacity || this.AREA_OPACITY ) * 100 ) + "%, transparent)";
-        swatch.style.boxShadow = "inset 0 0 0 1px " + tone;
+        if ( k.dash ) {
+          swatch.style.background = "repeating-linear-gradient(90deg, " + pal.text + " 0 4px, transparent 4px 7px)";
+          swatch.style.height = "2px";
+          swatch.style.opacity = "0.6";
+        } else {
+          swatch.style.background = "color-mix(in srgb, " + tone + " " + Math.round( ( k.opacity || this.AREA_OPACITY ) * 100 ) + "%, transparent)";
+          swatch.style.boxShadow = "inset 0 0 0 1px " + tone;
+        }
         legend.appendChild( Dom.el( "span" , { class: "chart-legend-item" , children: [ swatch , Dom.el( "span" , { text: k.label } ) ] } ) );
       } );
       wrap.appendChild( legend );
@@ -262,8 +271,23 @@ const Charts = {
     const shown = ( i ) => i == null || !hidden.has( i );
     const notes = exporting ? ( spec.notes || [] ).filter( ( n ) => shown( n.series ) ) : [];
     const notesHeight = notes.length ? notes.length * 18 + 8 : 0;
-    const height = ( spec.height || 260 ) + notesHeight;
-    const legendRows = exporting && spec.colorKey !== false && ( spec.series.length - hidden.size > 1 || ( spec.keys || [] ).length ) ? 1 : 0;
+    let height = ( spec.height || 260 ) + notesHeight;
+    // The exported legend row: each curve, then each key, wrapping to more
+    // rows when it runs past the chart's width.
+    const legendItems = exporting && spec.colorKey !== false && ( spec.series.length - hidden.size > 1 || ( spec.keys || [] ).length )
+      ? spec.series.map( ( s , i ) => ( { series: i , label: s.label } ) ).filter( ( item ) => shown( item.series ) ).concat( ( spec.keys || [] ).map( ( k ) => ( { key: k , label: k.label } ) ) )
+      : [];
+    let legendRows = 0;
+    let lx = Infinity;
+    legendItems.forEach( ( item ) => {
+      item.width = 24 + item.label.length * 6.2;
+      if ( lx + item.width - 24 > width - 16 ) { legendRows += 1; lx = 52; }
+      item.x = lx;
+      item.row = legendRows - 1;
+      lx += item.width;
+    } );
+    // A legend that wraps adds its rows below, keeping the plot's own height.
+    height += Math.max( 0 , legendRows - 1 ) * 20;
     const pad = { left: 52 , right: 16 , top: 14 , bottom: 34 + legendRows * 20 + notesHeight };
     const svg = this.svg( width , height , pal );
     if ( spec.title && exporting ) {
@@ -347,6 +371,12 @@ const Charts = {
       visible.forEach( ( k , n ) => { if ( n && k !== visible[ n - 1 ] + 1 ) flush(); run.push( k ); } );
       flush();
     } );
+    ( spec.ghosts || [] ).forEach( ( g ) => {
+      if ( !shown( g.series ) ) return;
+      const points = [];
+      t.forEach( ( x , k ) => { if ( x >= view.x0 - 1 && x <= view.x1 + 1 ) points.push( X( x ).toFixed( 1 ) + "," + Y( g.values[ k ] ).toFixed( 1 ) ); } );
+      this.node( "polyline" , { points: points.join( " " ) , fill: "none" , stroke: color( g.series ) , "stroke-width": 1.2 , "stroke-dasharray": "4 3" , "stroke-opacity": 0.55 , "stroke-linejoin": "round" } , plot );
+    } );
     spec.series.forEach( ( s , i ) => {
       if ( !shown( i ) ) return;
       // At most ~2 points per pixel: a long run stays light to draw.
@@ -365,23 +395,23 @@ const Charts = {
       if ( m.label ) this.text( plot , X( m.x ) + 5 , Y( m.y ) - 6 , m.label , { fill: c , "font-size": 10 ,
         stroke: pal.background , "stroke-width": 3 , "paint-order": "stroke" , "stroke-linejoin": "round" } );
     } );
-    if ( legendRows ) {
-      let x = pad.left;
-      spec.series.forEach( ( s , i ) => {
-        if ( !shown( i ) ) return;
-        this.node( "rect" , { x: x , y: height - notesHeight - 16 , width: 10 , height: 10 , rx: 2 , fill: color( i ) } , svg );
-        const label = this.text( svg , x + 14 , height - notesHeight - 7 , s.label , { fill: pal.text } );
-        x += 24 + s.label.length * 6.2;
-        return label;
-      } );
-      ( spec.keys || [] ).forEach( ( k ) => {
+    legendItems.forEach( ( item ) => {
+      const x = item.x;
+      const y = height - notesHeight - ( legendRows - 1 - item.row ) * 20;
+      if ( item.key ) {
         // Drawn like the areas it names: same opacity, same edge.
+        const k = item.key;
         const tone = this.tone( k.color , pal );
-        this.node( "rect" , { x: x + 0.5 , y: height - notesHeight - 15.5 , width: 9 , height: 9 , rx: 2 , fill: tone , "fill-opacity": k.opacity || this.AREA_OPACITY , stroke: tone , "stroke-width": 1 } , svg );
-        this.text( svg , x + 14 , height - notesHeight - 7 , k.label , { fill: pal.text } );
-        x += 24 + k.label.length * 6.2;
-      } );
-    }
+        if ( k.dash ) {
+          this.node( "line" , { x1: x , x2: x + 10 , y1: y - 11 , y2: y - 11 , stroke: pal.text , "stroke-width": 1.2 , "stroke-dasharray": "4 3" , "stroke-opacity": 0.6 } , svg );
+        } else {
+          this.node( "rect" , { x: x + 0.5 , y: y - 15.5 , width: 9 , height: 9 , rx: 2 , fill: tone , "fill-opacity": k.opacity || this.AREA_OPACITY , stroke: tone , "stroke-width": 1 } , svg );
+        }
+      } else {
+        this.node( "rect" , { x: x , y: y - 16 , width: 10 , height: 10 , rx: 2 , fill: color( item.series ) } , svg );
+      }
+      this.text( svg , x + 14 , y - 7 , item.label , { fill: pal.text } );
+    } );
     if ( notes.length ) {
       notes.forEach( ( n , row ) => {
         const y = height - notesHeight + 8 + ( row + 1 ) * 18 - 6;
@@ -517,6 +547,12 @@ const Charts = {
       const link = Dom.el( "a" , { class: "btn btn-outline-secondary btn-sm" , attrs: { href: href , download: file } } );
       link.appendChild( Dom.el( "i" , { class: "bi bi-" + icon , attrs: { "aria-hidden": "true" } } ) );
       link.appendChild( Dom.el( "span" , { class: "ms-1" , text: text } ) );
+      // Before the browser opens or copies the address (middle click, the
+      // context menu), this drawing is sent again, whatever this page thinks
+      // the server holds: another tab may have replaced it.
+      const push = () => this.push( name , () => make( true ) );
+      link.addEventListener( "pointerdown" , push );
+      link.addEventListener( "contextmenu" , push );
       // A plain click downloads this drawing; a modified or middle click,
       // and the context menu, are the browser's own.
       link.addEventListener( "click" , ( event ) => {
@@ -562,6 +598,22 @@ const Charts = {
     }
   },
 
+  // Send this drawing now, even if the server is thought to hold it already.
+  // Repeats within a second are one send.
+  pushedAt: {},
+  push( name , make ) {
+    if ( !this.canSync() ) return;
+    const now = Date.now();
+    if ( now - ( this.pushedAt[ name ] || 0 ) < 1000 ) return;
+    this.pushedAt[ name ] = now;
+    try {
+      const svg = make();
+      this.syncOne( name , svg , this.serialize( svg ) , true );
+    } catch ( error ) {
+      console.error( error );
+    }
+  },
+
   // -- the server's copy of each figure ------------------------------------
   // The editor sends a figure whenever the one it draws differs from what
   // the server holds; a share link only reads. Hashes are the SVG's sha256,
@@ -597,15 +649,16 @@ const Charts = {
 
   // Resolves to the server copy's hash once it matches this drawing, or ""
   // when it could not be sent.
-  async syncOne( name , svg , text ) {
+  // With now, it is sent at once whatever the server is thought to hold.
+  async syncOne( name , svg , text , now ) {
     const state = this.syncFor();
     const [ hashes , hash ] = await Promise.all( [ state.hashes , this.sha256( text ) ] );
-    if ( hash && hashes[ name ] === hash ) return hash;
+    if ( !now && hash && hashes[ name ] === hash ) return hash;
     return new Promise( ( resolve ) => {
       state.waiting = state.waiting.filter( ( w ) => w.name !== name || ( w.resolve( "" ) , false ) );
       state.waiting.push( { name: name , svg: svg , text: text , resolve: resolve } );
       window.clearTimeout( state.timer );
-      state.timer = window.setTimeout( () => this.syncSend( state ) , 300 );
+      state.timer = window.setTimeout( () => this.syncSend( state ) , now ? 0 : 300 );
     } );
   },
 
@@ -669,7 +722,10 @@ const Charts = {
 
   watch() {
     if ( typeof Doc === "undefined" ) return;
-    Doc.on( () => {
+    Doc.on( ( reason ) => {
+      // Another page changed the design, and may have sent figures too: ask
+      // the server again what it holds rather than trust what was sent here.
+      if ( reason === "remote" || reason === "open" ) this.syncState = null;
       window.clearTimeout( this.syncTimer );
       this.syncTimer = window.setTimeout( () => this.syncAll() , 2000 );
     } );

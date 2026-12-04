@@ -381,6 +381,15 @@ const Trials = {
     body.appendChild( plot.element );
     body.appendChild( Charts.downloads( ( light ) => plot.svg( light , true ) , responsesName , ( file ) => Charts.figureAddress( file ) ) );
     body.appendChild( Ui.muted( Ui.t( "trials.responses_caption" ) , "mt-2" ) );
+    // The working behind the shares, and what a jittered phase is drawn at,
+    // folded away until opened (downloads carry the same lines).
+    const working = this.calcLines( result ).concat( this.jitterLines( doc , tt , result ) );
+    if ( working.length ) {
+      body.appendChild( Dom.el( "details" , { class: "small mt-2" , children: [
+        Dom.el( "summary" , { text: Ui.t( "trials.calc_summary" ) } ),
+        Dom.el( "div" , { class: "text-body-secondary mt-1" , children: working.map( ( line ) => Dom.el( "div" , { text: line.text } ) ) } ),
+      ] } ) );
+    }
     const colors = Charts.palette().series;
     const table = {
       id: "responses-" + tt.id , title: Ui.t( "trials.responses_title" ).replace( "{name}" , tt.name ) ,
@@ -414,8 +423,10 @@ const Trials = {
   //   key      the chart's view key (default "resp." + id)
   //   notes    false: no numbers under the exported copy
   //   colorKey false: no legend row (curve names, shading) on the exported copy
-  //   single   trial 1 alone: its own responses, phases and label, with no
-  //            trace of trial 2 but the shading of what it shares with it
+  //   single   trial 1 alone: its own responses, phases and label; the
+  //            trials around it only as dashed curves, with the shading
+  //   calc     false: no lines working out the shares under the exported copy
+  //   jitter   false: no line per jittered phase saying it is drawn at its mean
   responseSpec( doc , tt , result , options ) {
     const opts = options || {};
     const shift = opts.trim ? Efficiency.leadIn( result ) : 0;
@@ -430,10 +441,14 @@ const Trials = {
       bands: [].concat( ...result.traces.map( ( x , i ) => x.windows.slice( 0 , opts.single ? 1 : undefined ).map( ( w ) => ( { x0: at( w[ 0 ] ) , x1: at( w[ 1 ] ) , series: i , opacity: 0.13 } ) ) ) ),
       markers: result.traces.map( ( x , i ) => ( { x: at( x.peakTime ) , y: x.values[ Math.round( x.peakTime * 10 ) ] , series: i , label: Tables.f( x.peakTime - shift , 1 ) + " s" } ) ),
       vlines: vlines,
+      // The trials before and after the drawn ones, dashed: the neighbours
+      // the shading and the numbers count (the trial before trial 1, too).
+      ghosts: Efficiency.neighbourCurves( result , doc.hrf , opts.single ? 1 : result.repeats ).map( ( c ) => ( { values: c.values , series: c.j } ) ),
       // The time each response shares with earlier ones and with later
       // trials', shaded as on the trial figure: trial 1 only, the trial the
       // numbers under the chart describe (a later trial's "earlier" fill
-      // would lie on top of trial 1's "later" fill).
+      // would lie on top of trial 1's "later" fill). Trial 1 sits among the
+      // trials of a run, so the trial before it counts too.
       areas: [].concat( ...Efficiency.responseFills( result , doc.hrf ).filter( ( f ) => f.r === 0 ).map( ( f ) => [
         { values: f.earlier , color: { light: Figures.SHADE.light.earlier , dark: Figures.SHADE.dark.earlier } , series: f.j },
         { values: f.next , color: { light: Figures.SHADE.light.next , dark: Figures.SHADE.dark.next } , series: f.j },
@@ -441,13 +456,16 @@ const Trials = {
       keys: [
         { label: Ui.t( "figures.hrf_earlier" ) , color: { light: Figures.SHADE.light.earlier , dark: Figures.SHADE.dark.earlier } },
         { label: Ui.t( "figures.hrf_next" ) , color: { light: Figures.SHADE.light.next , dark: Figures.SHADE.dark.next } },
+        { label: Ui.t( "trials.resp_neighbours" ) , dash: true },
       ],
       // The figure's numbers, one line per phase, under a downloaded copy.
       notes: opts.notes === false ? [] : result.traces.map( ( trace , j ) => ( { series: j , text: Ui.t( "figures.hrf_row" )
         .replace( "{phase}" , trace.label )
         .replace( "{window}" , Charts.number( Math.round( trace.window.seconds * 10 ) / 10 ) )
         .replace( "{earlier}" , Charts.number( Math.round( trace.fromEarlier.fraction * 1000 ) / 10 ) ).replace( "{es}" , Charts.number( Math.round( trace.fromEarlier.seconds * 10 ) / 10 ) )
-        .replace( "{next}" , Charts.number( Math.round( trace.intoNext.fraction * 1000 ) / 10 ) ).replace( "{ns}" , Charts.number( Math.round( trace.intoNext.seconds * 10 ) / 10 ) ) } ) ),
+        .replace( "{next}" , Charts.number( Math.round( trace.intoNext.fraction * 1000 ) / 10 ) ).replace( "{ns}" , Charts.number( Math.round( trace.intoNext.seconds * 10 ) / 10 ) ) } ) )
+        .concat( opts.calc === false ? [] : this.calcLines( result ) )
+        .concat( opts.jitter === false ? [] : this.jitterLines( doc , tt , result ) ),
       // Trial 1 and the start of the next, so its responses peak in view,
       // out to where trial 1's last response window ends (its shading too).
       buttons: [ { text: Ui.t( "trials.resp_one_trial" ) , icon: "crop" , run: ( view ) => {
@@ -459,6 +477,40 @@ const Trials = {
     if ( opts.y ) spec.y = opts.y;
     if ( opts.colorKey === false ) spec.colorKey = false;
     return spec;
+  },
+
+  // How each phase's shares are worked out, as lines of text ({ text,
+  // series }): a heading, then per modelled phase its window and the time
+  // its response is above OVERLAP_LEVEL, and each share divided out both
+  // ways (by the window the numbers use, and by that time above).
+  calcLines( result ) {
+    if ( !result.traces.length ) return [];
+    const n = ( x ) => Charts.number( Math.round( x * 10 ) / 10 );
+    const pct = ( part , whole ) => Charts.number( whole > 0 ? Math.round( part / whole * 1000 ) / 10 : 0 );
+    const level = Math.round( Efficiency.OVERLAP_LEVEL * 100 );
+    const out = [ { text: Ui.t( "trials.calc_head" ).replace( /\{level\}/g , level ) } ];
+    result.traces.forEach( ( x , j ) => {
+      const w = x.window.seconds;
+      const up = x.present.seconds;
+      out.push( { series: j , text: Ui.t( "trials.calc_row" ).replace( "{phase}" , x.label ).replace( "{window}" , n( w ) ).replace( /\{level\}/g , level )
+        .replace( "{rise}" , n( x.present.from ) ).replace( "{present}" , n( up ) ) } );
+      [ [ "trials.calc_earlier" , x.fromEarlier.seconds ] , [ "trials.calc_later" , x.intoNext.seconds ] ].forEach( ( [ key , sec ] ) => {
+        out.push( { text: Ui.t( key ).replace( /\{s\}/g , n( sec ) ).replace( "{window}" , n( w ) ).replace( "{pct}" , pct( sec , w ) )
+          .replace( "{present}" , n( up ) ).replace( "{pctp}" , pct( sec , up ) ).replace( /\{level\}/g , level ) } );
+      } );
+    } );
+    return out;
+  },
+
+  // A line per jittered phase: the chart draws it at its mean duration, so
+  // the numbers are for that duration, not an average over the draws.
+  jitterLines( doc , tt , result ) {
+    const n = ( x ) => Charts.number( Math.round( x * 100 ) / 100 );
+    return tt.phases.map( ( phase , i ) => ( { phase: phase , span: Timing.span( phase.duration , doc.scanner.tr ) , mean: result.spans[ i ] } ) )
+      .filter( ( x ) => x.phase.duration.kind !== "fixed" )
+      .map( ( x ) => ( { text: Ui.t( "trials.jitter_row" ).replace( "{phase}" , x.phase.name || Ui.t( "trials.unnamed_phase" ) )
+        .replace( "{kind}" , Ui.t( "settings.jitter_mode_" + x.phase.duration.kind ) ).replace( "{min}" , n( x.span.min ) ).replace( "{max}" , n( x.span.max ) )
+        .replace( "{mean}" , n( x.mean ) ) } ) );
   },
 
   durationEditor( phase , key , editPhase ) {

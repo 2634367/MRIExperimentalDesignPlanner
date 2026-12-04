@@ -120,6 +120,10 @@ const Efficiency = {
   //   fromEarlier  { fraction, seconds }: any response that started earlier,
   //                this trial's earlier phases or any of the trial before
   //   intoNext     { fraction, seconds }: any response of a later trial
+  //   present      { seconds, from }: how long this phase's own response is
+  //                above OVERLAP_LEVEL inside its window, and how many seconds
+  //                after onset it first gets there (the window's fractions
+  //                count the rise before that too)
   //   shared[j]    fraction of the window modelled phase j (another instance
   //                of it, from any of the three trials) is present
   OVERLAP_LEVEL: 0.1,
@@ -137,11 +141,15 @@ const Efficiency = {
       const next = others.filter( ( e ) => e.r > 0 );
       let early = 0;
       let late = 0;
+      let up = 0;
+      let rise = null;
       const shared = traces.map( () => 0 );
       const self = { onset: start , duration: trace.duration };
       for ( let k = 0; k < steps; k += 1 ) {
         const x = start + ( k + 0.5 ) * dt;
         if ( !present( self , x ) ) continue;
+        up += 1;
+        if ( rise === null ) rise = k * dt;
         if ( earlier.some( ( e ) => present( e , x ) ) ) early += 1;
         if ( next.some( ( e ) => present( e , x ) ) ) late += 1;
         traces.forEach( ( _ , j ) => {
@@ -152,6 +160,7 @@ const Efficiency = {
       trace.window = { start: start , end: start + seconds , seconds: seconds };
       trace.fromEarlier = { fraction: early / steps , seconds: early * dt };
       trace.intoNext = { fraction: late / steps , seconds: late * dt };
+      trace.present = { seconds: up * dt , from: rise === null ? 0 : rise };
       trace.shared = shared.map( ( count ) => count / steps );
     } );
   },
@@ -167,10 +176,20 @@ const Efficiency = {
   // Every instance of each modelled phase in this trial (r = 0) and in as
   // many trials before and after as a response can reach across.
   neighbours( traces , period , p ) {
+    const k = this.neighbourCount( traces , period , p );
+    return this.instances( traces , period , -k , k );
+  },
+
+  // How many trials before and after one a response can reach across.
+  neighbourCount( traces , period , p ) {
     const longest = traces.reduce( ( m , x ) => Math.max( m , x.onset + this.reach( x , p ) ) , 0 );
-    const k = period > 0 ? Math.min( this.MAX_NEIGHBOURS , Math.ceil( longest / period ) ) : 0;
+    return period > 0 ? Math.min( this.MAX_NEIGHBOURS , Math.ceil( longest / period ) ) : 0;
+  },
+
+  // Every modelled phase of trials from to to (r, 0 = trial 1), one period apart.
+  instances( traces , period , from , to ) {
     const out = [];
-    for ( let r = -k; r <= k; r += 1 ) traces.forEach( ( trace , j ) => {
+    for ( let r = from; r <= to; r += 1 ) traces.forEach( ( trace , j ) => {
       out.push( { j: j , r: r , onset: trace.onset + r * period , duration: trace.duration } );
     } );
     return out;
@@ -228,20 +247,31 @@ const Efficiency = {
   },
 
   // Shading for the Predicted Response chart: every instance it draws (trial
-  // r = 0 .. repeats - 1, starting from rest, so trial 1 has no trial before
-  // it), compared only with the other instances drawn, on result.t and in the
-  // chart's units (the response itself, not a share of its peak).
+  // r = 0 .. repeats - 1), compared with every other instance a response can
+  // reach, the trials before trial 1 and after the last drawn included, as
+  // the overlap numbers count them. On result.t and in the chart's units (the
+  // response itself, not a share of its peak).
   //   [{ j, r, earlier[], next[] }]
   responseFills( result , p ) {
-    const instances = [];
-    for ( let r = 0; r < result.repeats; r += 1 ) result.traces.forEach( ( trace , j ) => {
-      instances.push( { j: j , r: r , onset: trace.onset + r * result.period , duration: trace.duration } );
-    } );
-    return instances.map( ( e ) => {
+    const k = this.neighbourCount( result.traces , result.period , p );
+    const instances = this.instances( result.traces , result.period , -k , result.repeats - 1 + k );
+    return instances.filter( ( e ) => e.r >= 0 && e.r < result.repeats ).map( ( e ) => {
       const scale = Hrf.peak( e.duration , p );
       const s = this.shading( instances , e , p , result.t );
       return { j: e.j , r: e.r , earlier: s.earlier.map( ( v ) => v * scale ) , next: s.next.map( ( v ) => v * scale ) };
     } );
+  },
+
+  // The responses of the trials around the drawn ones (r < 0, and r >= drawn),
+  // on result.t and in the chart's units: the neighbours the shading and the
+  // overlap numbers count, for the chart to draw dashed.
+  //   [{ j, r, values[] }]
+  neighbourCurves( result , p , drawn ) {
+    const k = this.neighbourCount( result.traces , result.period , p );
+    return this.instances( result.traces , result.period , -k , drawn - 1 + k )
+      .filter( ( e ) => e.r < 0 || e.r >= drawn )
+      .map( ( e ) => ( { j: e.j , r: e.r , values: result.t.map( ( x ) => x > e.onset ? Hrf.boxcar( x , e.onset , e.duration , p ) : 0 ) } ) )
+      .filter( ( c ) => c.values.some( ( v ) => Math.abs( v ) > 1e-4 ) );
   },
 
   // -- one run ---------------------------------------------------------------

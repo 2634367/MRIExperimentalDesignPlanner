@@ -245,6 +245,9 @@ details.ed-section:not([open]) > summary.ed-section-head { border-bottom: 0; }
 .chart-downloads { margin-top: 0.35rem; }
 .stat-warn { border-color: var(--bs-warning); background: color-mix(in srgb, var(--bs-warning) 10%, var(--app-surface)); }
 .hrf-value { font-variant-numeric: tabular-nums; font-weight: 600; }
+.hrf-math { overflow-x: auto; padding: .25rem 0; white-space: pre-wrap; font-size: .9rem; }
+.hrf-code-box { display: flex; gap: .5rem; align-items: flex-start; }
+.hrf-code { flex: 1; margin: 0; padding: .5rem .75rem; font-size: .78rem; background: var(--bs-tertiary-bg); border-radius: var(--app-radius); white-space: pre; overflow-x: auto; max-height: 24rem; }
 .data-table .table { font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .table-actions { margin-top: 0.25rem; }
 .jitter-details > summary { cursor: pointer; color: var(--app-accent); width: fit-content; }
