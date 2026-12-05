@@ -39,8 +39,19 @@
       <a href="/" class="navbar-brand fw-semibold me-auto"><span class="brand-mark" aria-hidden="true" data-i18n="app.mark"></span><span data-i18n="app.title"></span></a>
       <span class="navbar-text small d-none d-md-inline" data-i18n="app.tagline"></span>
       <div id="app-nav" class="d-flex align-items-center gap-2" hidden>
-        <!-- Whether the open experiment is saved, and how many things are
-             wrong with it (validate.js); the badge leads to the list. -->
+        <!-- Undo and redo (undo.js), the same steps as Ctrl+Z and Ctrl+Y.
+             Disabled while there is nothing to step through. -->
+        <button id="undo-button" class="btn btn-link app-icon-button app-history-button" type="button"
+                data-i18n-attr="aria-label:shortcuts.undo" disabled>
+          <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+        </button>
+        <button id="redo-button" class="btn btn-link app-icon-button app-history-button" type="button"
+                data-i18n-attr="aria-label:shortcuts.redo" disabled>
+          <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+        </button>
+        <!-- Shown only when saving went wrong (doc.js showSaveState), and how
+             many things are wrong with it (validate.js); the badge leads to
+             the list. -->
         <span id="save-state" class="badge save-state" hidden></span>
         <a id="problems-badge" class="btn btn-sm problems-badge" href="/experiments" data-nav-link="overview" hidden>
           <i class="bi bi-exclamation-triangle" aria-hidden="true"></i><span id="problems-count" class="ms-1"></span>

@@ -59,6 +59,7 @@ const Undo = {
     if ( action.merge && last && last.merge === action.merge && now - last.at < this.mergeWindow ) {
       last.redo = action.redo;
       last.at = now;
+      this.refresh();
       return;
     }
     this.done.push( {
@@ -72,6 +73,7 @@ const Undo = {
       at: now,
     } );
     if ( this.done.length > this.limit ) this.done.shift();
+    this.refresh();
     // Labels are written to follow "Undone:", so one opening a sentence gets
     // a capital: "Name changed · Undo".
     if ( action.toast && action.label ) this.offer( action.label.charAt( 0 ).toUpperCase() + action.label.slice( 1 ) , "undo" );
@@ -94,6 +96,45 @@ const Undo = {
   clear() {
     this.done = [];
     this.undone = [];
+    this.refresh();
+  },
+
+  // The Undo and Redo buttons in the top bar: enabled while there is a step
+  // to take, with the newest step and its keys in the tooltip.
+  refresh() {
+    this.paintButton( "undo-button" , this.done , "undo" );
+    this.paintButton( "redo-button" , this.undone , "redo" );
+  },
+
+  paintButton( id , stack , direction ) {
+    const button = document.getElementById( id );
+    if ( !button ) return;
+    const busy = this.busy;
+    const last = stack[ stack.length - 1 ];
+    button.disabled = busy || !last;
+    let title = I18n.get( "shortcuts." + direction );
+    if ( last && last.label ) title += ": " + last.label;
+    const keys = this.keyText( direction );
+    if ( keys ) title += " (" + keys + ")";
+    button.title = title;
+  },
+
+  // "Ctrl+Z", "⌘Z": the first key this person has for the action.
+  keyText( direction ) {
+    if ( typeof Shortcuts === "undefined" ) return "";
+    const binding = Shortcuts.keys( direction )[ 0 ];
+    if ( !binding ) return "";
+    const caps = Shortcuts.caps( binding );
+    return Shortcuts.mac() ? caps.join( "" ) : caps.join( "+" );
+  },
+
+  wireButtons() {
+    const undo = document.getElementById( "undo-button" );
+    const redo = document.getElementById( "redo-button" );
+    if ( undo ) undo.addEventListener( "click" , () => this.undo() );
+    if ( redo ) redo.addEventListener( "click" , () => this.redo() );
+    if ( typeof Shortcuts !== "undefined" ) Shortcuts.onChange.push( () => this.refresh() );
+    this.refresh();
   },
 
   // A form calls this once it has saved: the field it was typed in lets go
@@ -125,6 +166,7 @@ const Undo = {
     }
     this.busy = true;
     this.replaying = true;
+    this.refresh();
     try {
       if ( action.screen && this.hasNav() && Nav.current() !== action.screen ) Nav.show( action.screen );
       await action[ direction ]();
@@ -138,6 +180,7 @@ const Undo = {
     } finally {
       this.replaying = false;
       this.busy = false;
+      this.refresh();
     }
   },
 
@@ -178,3 +221,5 @@ const Undo = {
 };
 
 document.addEventListener( "keydown" , ( event ) => Undo.onKey( event ) );
+// After every script has loaded, so Shortcuts (loaded next) is there too.
+document.addEventListener( "DOMContentLoaded" , () => Undo.wireButtons() );

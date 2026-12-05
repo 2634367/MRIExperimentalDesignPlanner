@@ -173,7 +173,9 @@ const Doc = {
   showSaveState( state ) {
     const badge = Dom.get( "save-state" );
     if ( !badge ) return;
-    Dom.show( badge , Boolean( this.doc ) && !this.readOnly );
+    // Saving is automatic, so only a problem with it is worth the space.
+    const problem = state === "error" || state === "conflict";
+    Dom.show( badge , problem && Boolean( this.doc ) && !this.readOnly );
     badge.className = "badge save-state save-" + state;
     Dom.text( badge , I18n.get( "doc.state_" + state ) );
   },

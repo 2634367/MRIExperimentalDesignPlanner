@@ -337,6 +337,8 @@ progress { accent-color: var(--app-second); }
 .app-navbar .navbar-brand { min-width: 0; }
 .app-navbar .navbar-brand > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 575.98px) { .brand-mark { display: none; } }
+.app-navbar .app-history-button { font-size: 1.25rem; }
+.app-navbar .app-history-button:disabled { color: var(--app-mast-muted); opacity: 0.45; }
 .app-navbar .save-state { background: color-mix(in srgb, var(--app-mast-fg) 14%, transparent); color: var(--app-mast-fg); }
 .app-navbar .save-error, .app-navbar .save-conflict { background: var(--bs-danger); }
 
