@@ -491,6 +491,24 @@ check( "a figure keeps existing trial types once, in order" , run( "JSON.stringi
 check( "a figure can hide its color key" , run( "Schema.normalise( { figures: [ { color_key: false } ] } ).figures[ 0 ].color_key === false" ) );
 check( "a document without figures has none" , run( "Schema.normalise( {} ).figures.length === 0" ) );
 
+// Session folders (static/js/sessions.js): display only.
+check( "an old document has no folders and its sessions none" , run( "var nf = Schema.normalise( { sessions: [ { name: 'a' } ] } ); nf.session_folders.length === 0 && nf.sessions[ 0 ].folder === ''" ) );
+check( "a session keeps its folder" , run( "var sf = Schema.normalise( { session_folders: [ { id: 'sf_a' , name: 'Pilot' } , { id: 'sf_a' , name: 'dup' } ] , sessions: [ { id: 's1' , folder: 'sf_a' } , { id: 's2' , folder: 'sf_gone' } ] } ); sf.session_folders.length === 1 && sf.session_folders[ 0 ].name === 'Pilot' && sf.sessions[ 0 ].folder === 'sf_a'" ) );
+check( "a session whose folder is gone has none" , run( "sf.sessions[ 1 ].folder === ''" ) );
+check( "a new session is in no folder" , run( "Schema.session( 'x' ).folder === '' && Schema.sessionFolder( 'f' ).id.startsWith( 'sf_' )" ) );
+check( "folders do not change what a session compiles to" , run( `( () => {
+  var plain = Schema.normalise( JSON.parse( JSON.stringify( doc ) ) );
+  var foldered = Schema.normalise( JSON.parse( JSON.stringify( doc ) ) );
+  foldered.session_folders = [ Schema.sessionFolder( 'F' ) ];
+  foldered.sessions.forEach( ( s ) => { s.folder = foldered.session_folders[ 0 ].id; } );
+  foldered = Schema.normalise( foldered );
+  var last = plain.sessions[ plain.sessions.length - 1 ];
+  if ( !last ) return true;
+  var a = Compile.sessionPlans( plain , X , last.id , { seed: 7 } );
+  var b = Compile.sessionPlans( foldered , X , last.id , { seed: 7 } );
+  return JSON.stringify( a ) === JSON.stringify( b ) && a.length > 0;
+} )()` ) );
+
 if ( failures.length ) {
   console.log( failures.join( "\n" ) );
   process.exit( 1 );

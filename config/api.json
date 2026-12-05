@@ -8994,7 +8994,7 @@
     },
     "/api/experiments/{experiment_id}/action": {
       "post": {
-        "description": "One small edit, without sending the whole document. action is <thing>.<verb>: things are list, item, trial, phase, run, block, session, step; verbs are add (fields; returns the new id), update (id, fields; only those fields change), delete (id; refused while something uses it) and move (id, position from 0). An item needs list, a phase trial, a block run, a step session: each the parent's id. Also settings.update (section: scanner, display, keys, budget, limits, hrf, jitter, fixation or meta; fields) and experiment.update (fields: name, notes). A new thing needs only the fields you care about; the rest get their defaults.",
+        "description": "One small edit, without sending the whole document. action is <thing>.<verb>: things are list, item, trial, phase, run, block, session, step, folder (a session folder; a session's folder field holds its id, \"\" for none); verbs are add (fields; returns the new id), update (id, fields; only those fields change), delete (id; refused while something uses it) and move (id, position from 0). An item needs list, a phase trial, a block run, a step session: each the parent's id. Also settings.update (section: scanner, display, keys, budget, limits, hrf, jitter, fixation or meta; fields) and experiment.update (fields: name, notes). A new thing needs only the fields you care about; the rest get their defaults.",
         "operationId": "post_api_experiments_experiment_id_action",
         "parameters": [
           {
@@ -9048,6 +9048,10 @@
                       "step.update",
                       "step.delete",
                       "step.move",
+                      "folder.add",
+                      "folder.update",
+                      "folder.delete",
+                      "folder.move",
                       "settings.update",
                       "experiment.update"
                     ],

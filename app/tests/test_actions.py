@@ -66,6 +66,22 @@ class ActionsTest(unittest.TestCase):
             with self.assertRaisesRegex(BadActionError, "still used"):
                 self.act(action, id=target)
 
+    def test_folders_hold_sessions_and_are_kept_while_used(self) -> None:
+        folder = self.act("folder.add", fields={"name": "Day 1"})["id"]
+        self.assertTrue(folder.startswith("sf_"))
+        self.act("folder.update", id=folder, fields={"name": "Day one"})
+        other = self.act("folder.add", fields={"name": "Day 2"})["id"]
+        self.act("folder.move", id=other, position=0)
+        self.assertEqual([f["name"] for f in self.doc()["session_folders"]], ["Day 2", "Day one"])
+        session = self.act("session.add", fields={"name": "S"})["id"]
+        self.act("session.update", id=session, fields={"folder": folder})
+        self.assertEqual(self.doc()["sessions"][0]["folder"], folder)
+        with self.assertRaisesRegex(BadActionError, "still used by S"):
+            self.act("folder.delete", id=folder)
+        self.act("session.update", id=session, fields={"folder": ""})
+        self.act("folder.delete", id=folder)
+        self.assertEqual([f["id"] for f in self.doc()["session_folders"]], [other])
+
     def test_settings_and_the_name(self) -> None:
         self.act("settings.update", section="scanner", fields={"tr": 0.8})
         self.act("experiment.update", fields={"name": "Renamed"})

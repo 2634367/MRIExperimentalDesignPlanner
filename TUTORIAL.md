@@ -184,6 +184,16 @@ A session is one visit: runs, other scans and breaks, in order.
 
 Open **Sessions** and press **New session**. **Per participant** is how many of this session each participant does.
 
+### Folders
+
+With many sessions, group them in folders. Press **New folder** and type its name in the strip. A session's **Folder** field puts it in a folder; pick **New folder…** there to make one and move the session into it at once.
+
+Each folder folds shut on its strip; which ones are open is remembered in this browser. The folder of the session you are editing is always open. The strip's buttons add a session to that folder, move the folder up or down, duplicate it with copies of all its sessions, or delete it. Deleting a folder keeps its sessions: they move to **No folder**.
+
+The search box shows only the sessions, and folders, whose names contain what you type.
+
+Folders only group sessions on this screen. A session's place in the design, which its `ses-` label counts, stays where it was when you move it between folders. A duplicated folder's sessions go at the end.
+
 ### Steps
 
 Add steps with the **Run**, **Other scan** and **Break / setup** buttons. Each row has:

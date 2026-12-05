@@ -182,7 +182,14 @@ const Schema = {
     return {
       id: this.uid( "ses" ) , name: name || "" , count: 1 , notes: "" , auto_break_minutes: 0 ,
       steps: [ Object.assign( this.step( "break" ) , { minutes: 10 } ) , ...( run ? [ this.step( "run" , run ) ] : [] ) ],
+      folder: "",
     };
+  },
+  // A folder on the Sessions screen. It only groups sessions for the eye:
+  // a session names its folder, and doc.sessions keeps its own order (which
+  // is what the ses- label counts), whatever folder each is in.
+  sessionFolder( name ) {
+    return { id: this.uid( "sf" ) , name: name || "" };
   },
 
   // -- normalise: every field present, every value the right type ---------
@@ -403,6 +410,7 @@ const Schema = {
         id: id( session && session.id , "ses" ) , name: str( session && session.name ) , notes: str( session && session.notes ) ,
         count: Math.round( num( session && session.count , 1 , 0 , 1000 ) ) ,
         auto_break_minutes: num( session && session.auto_break_minutes , 0 , 0 , 240 ) ,
+        folder: str( session && session.folder ) ,
         steps: arr( session && session.steps ).map( ( step ) => ( {
           id: id( step && step.id , "st" ) ,
           kind: this.STEP_KINDS.includes( step && step.kind ) ? step.kind : "break" ,
@@ -414,6 +422,11 @@ const Schema = {
         } ) ),
       } ) ),
     };
+    // Folders, each id once; a session whose folder is gone has none.
+    out.session_folders = arr( doc.session_folders ).map( ( f ) => ( { id: id( f && f.id , "sf" ) , name: str( f && f.name ) } ) )
+      .filter( ( f , i , all ) => all.findIndex( ( g ) => g.id === f.id ) === i );
+    const folderIds = new Set( out.session_folders.map( ( f ) => f.id ) );
+    out.sessions.forEach( ( s ) => { if ( !folderIds.has( s.folder ) ) s.folder = ""; } );
     // A figure keeps only trial types that still exist, each once.
     const typeIds = new Set( out.trial_types.map( ( tt ) => tt.id ) );
     out.figures = arr( doc.figures ).map( ( fig ) => ( {
