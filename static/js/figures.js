@@ -124,11 +124,13 @@ const Figures = {
     else Charts.node( "polygon" , Object.assign( { points: Display.points( layer ).map( ( p ) => ( cx + p[ 0 ] * size ).toFixed( 2 ) + "," + ( cy + p[ 1 ] * size ).toFixed( 2 ) ).join( " " ) } , paint ) , parent );
   },
 
-  hatch( svg , pal ) {
+  // Diagonal stripes, white by default; a colour for stripes that must show
+  // on a pale part.
+  hatch( svg , pal , color ) {
     const defs = Charts.node( "defs" , {} , svg );
     const id = Charts.uid( "hatch" );
     const pattern = Charts.node( "pattern" , { id: id , width: 6 , height: 6 , patternUnits: "userSpaceOnUse" , patternTransform: "rotate(45)" } , defs );
-    Charts.node( "line" , { x1: 0 , y1: 0 , x2: 0 , y2: 6 , stroke: pal.background , "stroke-width": 2 , "stroke-opacity": 0.45 } , pattern );
+    Charts.node( "line" , { x1: 0 , y1: 0 , x2: 0 , y2: 6 , stroke: color || pal.background , "stroke-width": color ? 1.5 : 2 , "stroke-opacity": color ? 0.6 : 0.45 } , pattern );
     return "url(#" + id + ")";
   },
 
@@ -143,7 +145,7 @@ const Figures = {
       const fill = p.color || pal.axis;
       const rect = Charts.node( "rect" , { x: cursor , y: y , width: Math.max( 0.5 , pw - 1 ) , height: h , rx: 2 , fill: fill , "fill-opacity": p.muted ? 0.35 : 0.9 } , svg );
       Charts.node( "title" , {} , rect ).textContent = p.label + ": " + Timing.clock( p.seconds );
-      if ( p.hatched ) Charts.node( "rect" , { x: cursor , y: y , width: Math.max( 0.5 , pw - 1 ) , height: h , rx: 2 , fill: hatch } , svg );
+      if ( p.hatched ) Charts.node( "rect" , { x: cursor , y: y , width: Math.max( 0.5 , pw - 1 ) , height: h , rx: 2 , fill: p.pattern || hatch } , svg );
       const label = p.short || p.label;
       if ( label && pw > label.length * 6.4 + 8 ) {
         Charts.text( svg , cursor + pw / 2 , y + h / 2 + ( p.sub && h >= 30 ? -2 : 4 ) , label , { "text-anchor": "middle" , fill: p.muted ? pal.text : "#ffffff" , "font-size": 11 , "font-weight": 600 } );
@@ -445,21 +447,9 @@ const Figures = {
     const rows = budget.rows.map( ( row , index ) => ( { row: row , color: Overview.color( index ) , hours: row.hours * people } ) ).filter( ( r ) => r.hours > 0 );
     const x = 96;
     const width = w - x - 84;
-    const legend = [];
-    let line = [];
-    let used = 0;
-    rows.forEach( ( r ) => {
-      const text = ( r.row.session.name || I18n.get( "sessions.unnamed" ) ) + " ×" + r.row.session.count * people + " · " + Timing.hours( r.hours );
-      const need = 26 + text.length * 5.8;
-      if ( line.length && used + need > w - 32 ) {
-        legend.push( line );
-        line = [];
-        used = 0;
-      }
-      line.push( { text: text , color: r.color , at: used } );
-      used += need;
-    } );
-    if ( line.length ) legend.push( line );
+    const legend = this.legendRows( rows.map( ( r ) => ( {
+      text: ( r.row.session.name || I18n.get( "sessions.unnamed" ) ) + " ×" + r.row.session.count * people + " · " + Timing.hours( r.hours ) , color: r.color,
+    } ) ) , w );
     const h = 160 + legend.length * 18 + 22;
     const svg = Charts.svg( w , h , pal );
     const hatch = this.hatch( svg , pal );
@@ -485,11 +475,7 @@ const Figures = {
       Charts.node( "rect" , { x: x , y: 114 , width: X( Math.min( budget.used , budget.available ) ) - x , height: 18 , rx: 2 , fill: over ? pal.series[ 3 ] : pal.series[ 0 ] , "fill-opacity": 0.75 } , svg );
       Charts.text( svg , X( Math.max( budget.available , budget.used ) ) + 6 , 127 , Math.round( ( budget.used / budget.available ) * 100 ) + "%" , { fill: pal.text , "font-size": 11 } );
     }
-    legend.forEach( ( entries , row ) => entries.forEach( ( entry ) => {
-      const y = 150 + row * 18;
-      Charts.node( "rect" , { x: 16 + entry.at , y: y , width: 11 , height: 11 , rx: 2 , fill: entry.color } , svg );
-      Charts.text( svg , 16 + entry.at + 16 , y + 10 , entry.text , { fill: pal.muted , "font-size": 10.5 } );
-    } ) );
+    this.legend( svg , pal , hatch , legend , 150 );
     const runs = budget.rows.reduce( ( n , r ) => n + r.info.runs * r.session.count , 0 ) * people;
     const trials = budget.rows.reduce( ( n , r ) => n + r.info.trials * r.session.count , 0 ) * people;
     const data = Timing.dataVolume( doc );
@@ -499,36 +485,173 @@ const Figures = {
     return svg;
   },
 
+  // -- legends ---------------------------------------------------------------
+
+  // Entries [{ text, ... }] laid out in rows that fit width w, each entry
+  // given its x offset (at). A swatch and gap take 26 px before the text.
+  legendRows( entries , w ) {
+    const rows = [];
+    let line = [];
+    let used = 0;
+    entries.forEach( ( entry ) => {
+      const need = ( entry.bare ? 14 : 26 ) + entry.text.length * 5.8;
+      if ( line.length && used + need > w - 32 ) {
+        rows.push( line );
+        line = [];
+        used = 0;
+      }
+      line.push( Object.assign( { at: used } , entry ) );
+      used += need;
+    } );
+    if ( line.length ) rows.push( line );
+    return rows;
+  },
+
+  // A row of legendRows(), starting at y. An entry's swatch is a colour
+  // (muted, hatched), a whisker, or nothing (bare).
+  legend( svg , pal , hatch , rows , y ) {
+    rows.forEach( ( entries , row ) => entries.forEach( ( entry ) => {
+      const top = y + row * 18;
+      const left = 16 + entry.at;
+      if ( entry.whisker ) {
+        Charts.node( "line" , { x1: left , x2: left + 14 , y1: top + 5.5 , y2: top + 5.5 , stroke: pal.text } , svg );
+        [ left , left + 14 ].forEach( ( px ) => Charts.node( "line" , { x1: px , x2: px , y1: top + 1.5 , y2: top + 9.5 , stroke: pal.text } , svg ) );
+        Charts.node( "circle" , { cx: left + 6 , cy: top + 5.5 , r: 2.5 , fill: pal.text } , svg );
+      } else if ( !entry.bare ) {
+        Charts.node( "rect" , { x: left , y: top , width: 11 , height: 11 , rx: 2 , fill: entry.color , "fill-opacity": entry.muted ? 0.35 : 0.9 } , svg );
+        if ( entry.hatched ) Charts.node( "rect" , { x: left , y: top , width: 11 , height: 11 , rx: 2 , fill: entry.pattern || hatch } , svg );
+      }
+      const text = Charts.text( svg , left + ( entry.bare ? 0 : entry.whisker ? 20 : 16 ) , top + 10 , entry.text , { fill: pal.muted , "font-size": 10.5 } );
+      if ( entry.number ) {
+        text.textContent = "";
+        Charts.node( "tspan" , { "font-weight": 700 , fill: pal.text } , text ).textContent = entry.number + " ";
+        Charts.node( "tspan" , {} , text ).textContent = entry.rest;
+      }
+    } ) );
+  },
+
+  // Whether session figures carry their key and step list: a choice kept in
+  // this browser, on unless turned off.
+  sessionKeyStore: "figures-session-key",
+  sessionKey() {
+    try {
+      return window.localStorage.getItem( this.sessionKeyStore ) !== "off";
+    } catch ( error ) {
+      return true;
+    }
+  },
+
+  setSessionKey( on ) {
+    try {
+      if ( on ) window.localStorage.removeItem( this.sessionKeyStore );
+      else window.localStorage.setItem( this.sessionKeyStore , "off" );
+    } catch ( error ) { /* not remembered */ }
+  },
+
   // -- a session -------------------------------------------------------------
 
-  session( doc , session , light , size ) {
+  // The session's steps to scale, numbered in console order, with each run's
+  // start under it, the spread jitter gives the whole session, a clock ruler,
+  // and (unless turned off) a key and the numbered steps by name.
+  session( doc , session , light , size , options ) {
+    const settings = options || {};
+    const showKey = settings.key === undefined ? this.sessionKey() : settings.key;
     const pal = Charts.palette( light );
     const w = Math.max( this.MIN_WIDTH , Math.round( size || this.WIDTH ) );
-    const h = 200;
-    const svg = Charts.svg( w , h , pal );
-    const hatch = this.hatch( svg , pal );
     const info = Timing.session( doc , session );
-    this.title( svg , pal , session.name || I18n.get( "sessions.unnamed" ) , I18n.get( "figures.session_sub" )
-      .replace( "{length}" , Timing.clock( info.seconds.mean ) ).replace( "{runs}" , info.runs ).replace( "{trials}" , info.trials ) );
+    const data = Timing.sessionData( doc , session );
     const runColor = ( run ) => pal.series[ Math.max( 0 , doc.runs.indexOf( run ) ) % pal.series.length ];
-    const parts = Timing.items( doc , session ).map( ( item ) => {
-      if ( item.kind === "run" ) return { label: item.run ? item.run.name || I18n.get( "runs.unnamed" ) : "?" , seconds: item.seconds.mean , color: item.run ? runColor( item.run ) : pal.axis , sub: Timing.clock( item.seconds.mean ) };
-      if ( item.kind === "scan" ) return { label: item.step.name || I18n.get( "sessions.kind_scan" ) , seconds: item.seconds.mean , color: pal.muted , sub: Timing.clock( item.seconds.mean ) };
-      return { label: item.auto ? I18n.get( "sessions.kind_break" ) : item.step.name || I18n.get( "sessions.kind_break" ) , seconds: item.seconds.mean , muted: true , color: pal.axis , hatched: item.auto , sub: Timing.clock( item.seconds.mean ) };
-    } ).filter( ( p ) => p.seconds > 0 );
     const x = 16;
     const width = w - 32;
-    this.strip( svg , pal , hatch , x , 58 , width , 48 , parts );
+    let number = 0;
+    const parts = Timing.items( doc , session ).filter( ( item ) => item.seconds.mean > 0 ).map( ( item ) => {
+      const sub = Timing.clock( item.seconds.mean );
+      if ( item.kind === "run" ) {
+        const name = item.run ? item.run.name || I18n.get( "runs.unnamed" ) : "?";
+        return { kind: "run" , name: name , run: item.run , seconds: item.seconds.mean , color: item.run ? runColor( item.run ) : pal.axis , sub: sub , number: ++number };
+      }
+      if ( item.kind === "scan" ) return { kind: "scan" , name: item.step.name || I18n.get( "sessions.kind_scan" ) , seconds: item.seconds.mean , color: pal.muted , sub: sub , number: ++number };
+      if ( item.auto ) return { kind: "auto" , name: I18n.get( "figures.key_auto_break" ) , seconds: item.seconds.mean , muted: true , color: pal.axis , hatched: true , sub: sub };
+      return { kind: "break" , name: item.step.name || I18n.get( "sessions.kind_break" ) , seconds: item.seconds.mean , muted: true , color: pal.axis , sub: sub , number: ++number };
+    } );
     const total = parts.reduce( ( s , p ) => s + p.seconds , 0 ) || 1;
-    // The spread jitter gives the whole session.
-    if ( info.seconds.max > info.seconds.min + 1 ) {
+    // A block shows its name when it fits, else its step number.
+    parts.forEach( ( p ) => {
+      const pw = ( p.seconds / total ) * width;
+      const fits = ( text ) => pw > text.length * 6.4 + 8;
+      p.label = ( p.number ? p.number + ". " : "" ) + p.name;
+      if ( fits( p.name ) ) p.short = p.name;
+      else if ( p.number && fits( String( p.number ) ) ) p.short = String( p.number );
+      else p.short = " ";
+    } );
+
+    // The key: each run once, then the other kinds that appear.
+    const keyEntries = [];
+    const runs = [];
+    parts.forEach( ( p ) => {
+      if ( p.kind !== "run" ) return;
+      const seen = runs.find( ( r ) => r.run === p.run && r.name === p.name );
+      if ( seen ) seen.times += 1;
+      else runs.push( { run: p.run , name: p.name , color: p.color , seconds: p.seconds , times: 1 } );
+    } );
+    runs.forEach( ( r ) => keyEntries.push( { color: r.color , text: I18n.get( "figures.key_run" ).replace( "{name}" , r.name ).replace( "{times}" , r.times ).replace( "{length}" , Timing.clock( r.seconds ) ) } ) );
+    if ( parts.some( ( p ) => p.kind === "scan" ) ) keyEntries.push( { color: pal.muted , text: I18n.get( "sessions.kind_scan" ) } );
+    if ( parts.some( ( p ) => p.kind === "break" ) ) keyEntries.push( { color: pal.axis , muted: true , text: I18n.get( "sessions.kind_break" ) } );
+    if ( parts.some( ( p ) => p.kind === "auto" ) ) keyEntries.push( { color: pal.axis , muted: true , hatched: true , text: I18n.get( "figures.key_auto_break_long" ).replace( "{minutes}" , session.auto_break_minutes ) } );
+    const spread = info.seconds.max > info.seconds.min + 1;
+    if ( spread ) keyEntries.push( { whisker: true , text: I18n.get( "figures.key_jitter" ) } );
+    const keyRows = showKey ? this.legendRows( keyEntries , w ) : [];
+    const stepRows = showKey ? this.legendRows( parts.filter( ( p ) => p.number ).map( ( p ) => {
+      const rest = p.name + " " + p.sub;
+      return { bare: true , number: p.number , rest: rest , text: p.number + " " + rest + "  " };
+    } ) , w ) : [];
+
+    const stripTop = 70;
+    const stripH = 48;
+    const onsetY = stripTop + stripH + 14;
+    const whiskerY = onsetY + 16;
+    const rulerY = whiskerY + ( spread ? 20 : 0 );
+    const keyY = rulerY + 44;
+    const stepsY = keyY + keyRows.length * 18 + ( keyRows.length ? 8 : 0 );
+    const h = ( showKey ? stepsY + stepRows.length * 18 : rulerY + 34 ) + 6;
+
+    const svg = Charts.svg( w , h , pal );
+    const hatch = this.hatch( svg , pal );
+    const darkHatch = this.hatch( svg , pal , pal.muted );
+    parts.concat( keyEntries ).forEach( ( p ) => { if ( p.hatched && p.muted ) p.pattern = darkHatch; } );
+    let sub = I18n.get( "figures.session_sub" ).replace( "{length}" , Timing.clock( info.seconds.mean ) ).replace( "{runs}" , info.runs ).replace( "{trials}" , info.trials );
+    if ( session.count > 0 ) sub += " · " + I18n.get( "figures.session_count" ).replace( "{count}" , session.count );
+    this.title( svg , pal , session.name || I18n.get( "sessions.unnamed" ) , sub );
+    let split = I18n.get( "figures.session_split" ).replace( "{functional}" , Timing.clock( info.functional ) ).replace( "{overhead}" , Timing.clock( info.overhead ) );
+    if ( data.bytes > 0 ) split += " · " + Timing.size( data.bytes );
+    Charts.text( svg , 16 , 54 , split , { "font-size": 11 , fill: pal.muted } );
+
+    const placed = this.strip( svg , pal , hatch , x , stripTop , width , stripH , parts );
+    // When each run starts, under it, where the time fits.
+    let clock = 0;
+    placed.forEach( ( p ) => {
+      if ( p.part.kind === "run" ) {
+        const text = Timing.clock( clock );
+        Charts.node( "line" , { x1: p.x0 , x2: p.x0 , y1: stripTop + stripH , y2: stripTop + stripH + 5 , stroke: pal.text } , svg );
+        if ( p.x1 - p.x0 > text.length * 5.6 + 6 ) Charts.text( svg , p.x0 + 3 , onsetY , text , { fill: pal.text , "font-size": 9.5 } );
+      }
+      clock += p.part.seconds;
+    } );
+    if ( spread ) {
       const X = ( s ) => x + ( s / Math.max( total , info.seconds.max ) ) * width;
-      Charts.node( "line" , { x1: X( info.seconds.min ) , x2: X( info.seconds.max ) , y1: 118 , y2: 118 , stroke: pal.text } , svg );
-      [ info.seconds.min , info.seconds.max ].forEach( ( s ) => Charts.node( "line" , { x1: X( s ) , x2: X( s ) , y1: 113 , y2: 123 , stroke: pal.text } , svg ) );
-      Charts.node( "circle" , { cx: X( info.seconds.mean ) , cy: 118 , r: 3.5 , fill: pal.text } , svg );
-      Charts.text( svg , X( info.seconds.max ) + 6 , 122 , I18n.get( "figures.session_range" ).replace( "{min}" , Timing.clock( info.seconds.min ) ).replace( "{max}" , Timing.clock( info.seconds.max ) ) , { fill: pal.muted , "font-size": 10 } );
+      Charts.node( "line" , { x1: X( info.seconds.min ) , x2: X( info.seconds.max ) , y1: whiskerY , y2: whiskerY , stroke: pal.text } , svg );
+      [ info.seconds.min , info.seconds.max ].forEach( ( s ) => Charts.node( "line" , { x1: X( s ) , x2: X( s ) , y1: whiskerY - 5 , y2: whiskerY + 5 , stroke: pal.text } , svg ) );
+      Charts.node( "circle" , { cx: X( info.seconds.mean ) , cy: whiskerY , r: 3.5 , fill: pal.text } , svg );
+      const text = I18n.get( "figures.session_range" ).replace( "{min}" , Timing.clock( info.seconds.min ) ).replace( "{max}" , Timing.clock( info.seconds.max ) ).replace( "{mean}" , Timing.clock( info.seconds.mean ) );
+      // After the whisker if it fits there, else before it.
+      const right = X( info.seconds.max ) + 6 + text.length * 5.4 <= w - 8;
+      Charts.text( svg , right ? X( info.seconds.max ) + 6 : X( info.seconds.min ) - 6 , whiskerY + 4 , text , { fill: pal.muted , "font-size": 10 , "text-anchor": right ? "start" : "end" } );
     }
-    this.ruler( svg , pal , x , 140 , width , total , I18n.get( "figures.clock" ) );
+    this.ruler( svg , pal , x , rulerY , width , total , I18n.get( "figures.clock" ) );
+    if ( showKey ) {
+      this.legend( svg , pal , hatch , keyRows , keyY );
+      this.legend( svg , pal , hatch , stepRows , stepsY );
+    }
     return svg;
   },
 

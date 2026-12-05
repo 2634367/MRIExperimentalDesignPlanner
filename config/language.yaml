@@ -1939,7 +1939,14 @@ figures:
   row_trial: "Trial"
   dummies_short: "D"
   session_sub: "{length} · {runs} runs · {trials} trials"
-  session_range: "{min}–{max} with jitter"
+  session_count: "×{count} per participant"
+  session_split: "{functional} in runs · {overhead} setup, scans and breaks"
+  session_range: "{min}–{max} with jitter (mean {mean})"
+  key_run: "{name} ×{times} · {length} each"
+  key_auto_break: "Break"
+  key_auto_break_long: "Automatic break ({minutes} min)"
+  key_jitter: "Session length with jitter: min to max, dot = mean"
+  show_key: "Show key and step list"
   clock: "minutes:seconds"
 
 efficiency:

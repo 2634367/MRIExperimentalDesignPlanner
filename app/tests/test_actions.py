@@ -5,9 +5,12 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 from app.core import db
-from app.mcp.registry import Call, InvalidArguments
+from app.apidocs import Reply, route
+from app.apidocs import Request as RequestType
+from app.mcp.registry import Call, InvalidArguments, Refusal, Tool
 from app.models import actions, experiments, users
 from app.models.actions import BadActionError
 from app.models.experiments import NoSuchExperimentError, RevisionConflictError
@@ -100,25 +103,45 @@ class ActionsTest(unittest.TestCase):
         self.assertEqual([run["name"] for run in self.doc()["runs"]], ["Theirs", "Mine"])
 
 
+class Echo(RequestType):
+    a: str
+    b: int | None = None
+
+
+class EchoReply(Reply):
+    a: str
+    b: int | None
+
+
+@route("POST /api/test/echo", summary="Echo", tag="Test", mcp="echo")
+def echo(request: Any, body: Echo) -> EchoReply:
+    return EchoReply(a=body.a, b=body.b)
+
+
 class ToolArgumentsTest(unittest.TestCase):
-    def call(self, args: dict) -> Call:
-        return Call(actor=None, store=None, config=None, request=None, args=args)
+    """A tool's arguments are its route's request type, checked strictly:
+    every required field present, optional ones allowed, nothing else."""
+
+    def call(self, args: dict) -> dict:
+        tool = Tool.for_route(echo, name="echo", title="Echo", description="Echo")
+        return tool.call(Call(actor=None, store=None, config=None, request=None, args=args))
 
     def test_optional_arguments_may_be_left_out(self) -> None:
-        bound = self.call({"a": "x"}).bind({"a": str}, optional={"b": int})
-        self.assertEqual(bound, {"a": "x"})
+        self.assertEqual(self.call({"a": "x"}), {"a": "x", "b": None})
 
     def test_optional_arguments_are_still_checked(self) -> None:
         with self.assertRaises(InvalidArguments):
-            self.call({"a": "x", "b": "not a number"}).bind({"a": str}, optional={"b": int})
+            self.call({"a": "x", "b": "not a number"})
 
     def test_a_misspelt_argument_is_still_refused(self) -> None:
         with self.assertRaises(InvalidArguments):
-            self.call({"a": "x", "c": 1}).bind({"a": str}, optional={"b": int})
+            self.call({"a": "x", "c": 1})
 
     def test_a_required_argument_is_still_required(self) -> None:
-        with self.assertRaises(InvalidArguments):
-            self.call({}).bind({"a": str}, optional={"b": int})
+        # The route's own 400 wording, so a Refusal rather than an
+        # invalid-params error: the request was well formed, just incomplete.
+        with self.assertRaises(Refusal):
+            self.call({})
 
 
 if __name__ == "__main__":

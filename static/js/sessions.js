@@ -114,6 +114,24 @@ const Sessions = {
     return grip;
   },
 
+  // The session's figure, with a switch for its key and step list. The
+  // switch is this browser's choice, so it works on a read-only design too.
+  figure( session ) {
+    const name = "session-" + ( session.name || session.id );
+    const holder = Dom.el( "div" );
+    const draw = () => holder.replaceChildren( Charts.figure( ( light , width ) => Figures.session( Doc.doc , session , light , width ) , name ) );
+    const input = Dom.el( "input" , { class: "form-check-input" , attrs: { type: "checkbox" } } );
+    input.id = "c_" + Math.random().toString( 36 ).slice( 2 , 10 );
+    input.checked = Figures.sessionKey();
+    input.addEventListener( "change" , () => {
+      Figures.setSessionKey( input.checked );
+      draw();
+    } );
+    const toggle = Dom.el( "div" , { class: "form-check mb-2 small" , children: [ input , Dom.el( "label" , { class: "form-check-label" , text: Ui.t( "figures.show_key" ) , attrs: { for: input.id } } ) ] } );
+    draw();
+    return Dom.el( "div" , { children: [ toggle , holder ] } );
+  },
+
   editor( session ) {
     const doc = Doc.doc;
     const info = Timing.session( doc , session );
@@ -253,7 +271,7 @@ const Sessions = {
     }
     steps.push( Dom.el( "div" , { class: "mt-2" , children: [ Tables.actions( () => Tables.session( Doc.doc , session ) ) ] } ) );
     box.appendChild( Ui.section( Ui.t( "sessions.steps" ) , steps , { fold: "sessions.steps" } ) );
-    box.appendChild( Ui.section( Ui.t( "figures.heading" ) , Charts.figure( ( light , width ) => Figures.session( Doc.doc , session , light , width ) , "session-" + ( session.name || session.id ) ) , { fold: "sessions.figure" } ) );
+    box.appendChild( Ui.section( Ui.t( "figures.heading" ) , this.figure( session ) , { fold: "sessions.figure" } ) );
 
     const footer = Dom.el( "div" , { class: "row-actions mt-3" } );
     footer.appendChild( Ui.button( Ui.t( "ui.duplicate" ) , "files" , () => {
