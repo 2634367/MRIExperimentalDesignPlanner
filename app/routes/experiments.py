@@ -46,7 +46,7 @@ DOC_GUIDE = (
     "in panel order and display options)."
 )
 ACTION_GUIDE = (
-    "action is <thing>.<verb>: things are list, item, trial, phase, run, block, session, step, folder (a session folder; a session's folder field holds its id, \"\" for none); verbs are add (fields; "
+    "action is <thing>.<verb>: things are list, item, trial, phase, run, block, session, step, folder (a session folder; a session's folder field holds its id, \"\" for none, and a folder's parent field the id of the folder it sits in, \"\" for the top level); verbs are add (fields; "
     "returns the new id), update (id, fields; only those fields change), delete (id; refused while something uses it) "
     "and move (id, position from 0). An item needs list, a phase trial, a block run, a step session: each the parent's "
     "id. Also settings.update (section: scanner, display, keys, budget, limits, hrf, jitter, fixation or meta; fields) "

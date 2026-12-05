@@ -187,9 +187,11 @@ const Schema = {
   },
   // A folder on the Sessions screen. It only groups sessions for the eye:
   // a session names its folder, and doc.sessions keeps its own order (which
-  // is what the ses- label counts), whatever folder each is in.
-  sessionFolder( name ) {
-    return { id: this.uid( "sf" ) , name: name || "" };
+  // is what the ses- label counts), whatever folder each is in. A folder
+  // names the folder it sits in as its parent ("" for the top level), so
+  // folders nest to any depth.
+  sessionFolder( name , parent ) {
+    return { id: this.uid( "sf" ) , name: name || "" , parent: parent || "" };
   },
 
   // -- normalise: every field present, every value the right type ---------
@@ -422,10 +424,26 @@ const Schema = {
         } ) ),
       } ) ),
     };
-    // Folders, each id once; a session whose folder is gone has none.
-    out.session_folders = arr( doc.session_folders ).map( ( f ) => ( { id: id( f && f.id , "sf" ) , name: str( f && f.name ) } ) )
+    // Folders, each id once; a session whose folder is gone has none. A
+    // folder whose parent is gone, or that would sit inside itself, goes to
+    // the top level.
+    out.session_folders = arr( doc.session_folders ).map( ( f ) => ( { id: id( f && f.id , "sf" ) , name: str( f && f.name ) , parent: str( f && f.parent ) } ) )
       .filter( ( f , i , all ) => all.findIndex( ( g ) => g.id === f.id ) === i );
     const folderIds = new Set( out.session_folders.map( ( f ) => f.id ) );
+    const parentOf = new Map( out.session_folders.map( ( f ) => [ f.id , f.parent ] ) );
+    out.session_folders.forEach( ( f ) => {
+      if ( !folderIds.has( f.parent ) ) f.parent = "";
+      parentOf.set( f.id , f.parent );
+      const seen = new Set( [ f.id ] );
+      for ( let up = f.parent ; up ; up = parentOf.get( up ) ) {
+        if ( seen.has( up ) ) {
+          f.parent = "";
+          parentOf.set( f.id , "" );
+          break;
+        }
+        seen.add( up );
+      }
+    } );
     out.sessions.forEach( ( s ) => { if ( !folderIds.has( s.folder ) ) s.folder = ""; } );
     // A figure keeps only trial types that still exist, each once.
     const typeIds = new Set( out.trial_types.map( ( tt ) => tt.id ) );

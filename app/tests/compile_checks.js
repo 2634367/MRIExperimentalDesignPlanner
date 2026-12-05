@@ -496,6 +496,9 @@ check( "an old document has no folders and its sessions none" , run( "var nf = S
 check( "a session keeps its folder" , run( "var sf = Schema.normalise( { session_folders: [ { id: 'sf_a' , name: 'Pilot' } , { id: 'sf_a' , name: 'dup' } ] , sessions: [ { id: 's1' , folder: 'sf_a' } , { id: 's2' , folder: 'sf_gone' } ] } ); sf.session_folders.length === 1 && sf.session_folders[ 0 ].name === 'Pilot' && sf.sessions[ 0 ].folder === 'sf_a'" ) );
 check( "a session whose folder is gone has none" , run( "sf.sessions[ 1 ].folder === ''" ) );
 check( "a new session is in no folder" , run( "Schema.session( 'x' ).folder === '' && Schema.sessionFolder( 'f' ).id.startsWith( 'sf_' )" ) );
+check( "a folder keeps the folder it sits in" , run( "var nest = Schema.normalise( { session_folders: [ { id: 'sf_a' } , { id: 'sf_b' , parent: 'sf_a' } , { id: 'sf_c' , parent: 'sf_b' } , { id: 'sf_d' , parent: 'sf_gone' } ] } ).session_folders; nest[ 0 ].parent === '' && nest[ 1 ].parent === 'sf_a' && nest[ 2 ].parent === 'sf_b' && nest[ 3 ].parent === ''" ) );
+check( "folders that would sit inside themselves are cut loose" , run( "var loop = Schema.normalise( { session_folders: [ { id: 'sf_a' , parent: 'sf_b' } , { id: 'sf_b' , parent: 'sf_a' } , { id: 'sf_c' , parent: 'sf_c' } ] } ).session_folders; loop[ 2 ].parent === '' && loop.filter( ( f ) => f.parent === '' ).length === 2 && ( loop[ 0 ].parent === 'sf_b' ) !== ( loop[ 1 ].parent === 'sf_a' )" ) );
+check( "a new folder is at the top level unless given one" , run( "Schema.sessionFolder( 'f' ).parent === '' && Schema.sessionFolder( 'f' , 'sf_x' ).parent === 'sf_x'" ) );
 check( "folders do not change what a session compiles to" , run( `( () => {
   var plain = Schema.normalise( JSON.parse( JSON.stringify( doc ) ) );
   var foldered = Schema.normalise( JSON.parse( JSON.stringify( doc ) ) );

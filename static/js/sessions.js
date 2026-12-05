@@ -49,21 +49,21 @@ const Sessions = {
     const fresh = Schema.session( Doc.nextName( "sessions" , "sessions.default_name" ) , doc.runs.length ? doc.runs[ 0 ].id : "" );
     fresh.folder = folder || "";
     Doc.change( Ui.t( "undo.session_added" ) , ( d ) => d.sessions.push( fresh ) );
-    if ( fresh.folder ) Ui.setOpen( this.foldKey( fresh.folder ) , true );
+    this.openPath( fresh.folder );
     this.selected = fresh.id;
     Designer.refresh();
   },
 
-  // A new folder, open, with its name ready to type over. If session is
-  // given, it goes in the folder in the same step.
-  addFolder( session ) {
-    const fresh = Schema.sessionFolder( Doc.nextName( "session_folders" , "sessions.folder_default_name" ) );
+  // A new folder, open, with its name ready to type over, inside parent if
+  // given. If session is given, it goes in the folder in the same step.
+  addFolder( session , parent ) {
+    const fresh = Schema.sessionFolder( Doc.nextName( "session_folders" , "sessions.folder_default_name" ) , parent );
     Doc.change( Ui.t( "undo.folder_added" ) , ( d ) => {
       d.session_folders.push( fresh );
       const s = session && d.sessions.find( ( x ) => x.id === session );
       if ( s ) s.folder = fresh.id;
     } );
-    Ui.setOpen( this.foldKey( fresh.id ) , true );
+    this.openPath( fresh.id );
     Designer.refresh();
     const input = document.querySelector( "[data-key=\"sf." + fresh.id + ".name\"]" );
     if ( input ) {
@@ -75,6 +75,37 @@ const Sessions = {
   // Whether a folder is open is this browser's choice, per design.
   foldKey( folderId ) {
     return "sessions.folder." + Doc.id + "." + folderId;
+  },
+
+  // The folders directly inside parent ("" for the top level), in order.
+  subfolders( parent , doc ) {
+    return ( doc || Doc.doc ).session_folders.filter( ( f ) => f.parent === ( parent || "" ) );
+  },
+
+  // The folder's id and those of every folder inside it, at any depth.
+  family( id , doc ) {
+    const out = [ id ];
+    for ( let i = 0 ; i < out.length ; i += 1 ) this.subfolders( out[ i ] , doc ).forEach( ( f ) => out.push( f.id ) );
+    return out;
+  },
+
+  // Opens the folder and every folder it sits in, so it can be seen.
+  openPath( id ) {
+    const byId = new Map( Doc.doc.session_folders.map( ( f ) => [ f.id , f ] ) );
+    for ( let f = byId.get( id ) ; f ; f = byId.get( f.parent ) ) Ui.setOpen( this.foldKey( f.id ) , true );
+  },
+
+  // Folder choices for a select, in tree order, indented by depth; skip
+  // holds ids to leave out with everything inside them.
+  folderOptions( skip ) {
+    const out = [];
+    const walk = ( parent , depth ) => this.subfolders( parent ).forEach( ( f ) => {
+      if ( skip && skip.has( f.id ) ) return;
+      out.push( [ f.id , "   ".repeat( depth ) + ( f.name || Ui.t( "sessions.folder_unnamed" ) ) ] );
+      walk( f.id , depth + 1 );
+    } );
+    walk( "" , 0 );
+    return out;
   },
 
   // Sessions as one wrapping row of chips; each chip carries its name for
@@ -90,8 +121,9 @@ const Sessions = {
   },
 
   // The sessions grouped by folder: a search box and the add buttons, then
-  // one folding block per folder, then those in no folder. The groups are
-  // only for the eye: doc.sessions keeps its order.
+  // the folder tree (each folder holding its own folders, then its
+  // sessions), then those in no folder. The groups are only for the eye:
+  // doc.sessions keeps its order.
   folders( add , newFolder ) {
     const doc = Doc.doc;
     const box = Dom.el( "div" , { class: "session-folders" } );
@@ -99,39 +131,38 @@ const Sessions = {
     search.value = this.query || "";
     const none = Dom.el( "div" , { class: "small text-body-secondary mb-2" , text: Ui.t( "sessions.no_matches" ) } );
     box.appendChild( Dom.el( "div" , { class: "session-folders-bar" , children: [ search , add , newFolder ] } ) );
-    const groups = [];
     const selected = this.current();
-    doc.session_folders.forEach( ( folder , index ) => {
-      const inside = doc.sessions.filter( ( s ) => s.folder === folder.id );
-      if ( selected && selected.folder === folder.id ) Ui.setOpen( this.foldKey( folder.id ) , true );
-      groups.push( this.folderBlock( folder , inside , index ) );
-    } );
+    if ( selected && selected.folder ) this.openPath( selected.folder );
+    const top = this.subfolders( "" ).map( ( folder ) => this.folderBlock( folder ) );
     const loose = doc.sessions.filter( ( s ) => !s.folder );
     if ( loose.length ) {
       if ( selected && !selected.folder ) Ui.setOpen( this.foldKey( "" ) , true );
-      groups.push( this.folderBlock( null , loose , -1 ) );
+      top.push( this.folderBlock( null , loose ) );
     }
-    groups.forEach( ( g ) => box.appendChild( g.block ) );
+    top.forEach( ( g ) => box.appendChild( g.block ) );
     box.appendChild( none );
-    // Typing filters in place, without a repaint, so the box keeps focus; a
-    // folder with a match shows open while there is something typed.
+    // Typing filters in place, without a repaint, so the box keeps focus. A
+    // folder shows while its name, one of its sessions or one of the
+    // folders inside it matches, and shows open while there is something
+    // typed; a folder whose name matches shows all it holds.
+    const show = ( g , q , all ) => {
+      const every = all || ( Boolean( q ) && g.name.includes( q ) );
+      let shown = 0;
+      g.chips.forEach( ( chip ) => {
+        chip.hidden = Boolean( q ) && !every && !chip.dataset.name.includes( q );
+        if ( !chip.hidden ) shown += 1;
+      } );
+      g.children.forEach( ( child ) => { if ( show( child , q , every ) ) shown += 1; } );
+      g.block.hidden = Boolean( q ) && !shown && !every;
+      g.body.hidden = q ? false : !Ui.isOpen( g.key );
+      g.toggle.setAttribute( "aria-expanded" , String( !g.body.hidden ) );
+      return !g.block.hidden;
+    };
     const filter = () => {
       const q = search.value.trim().toLowerCase();
       this.query = search.value;
       let any = false;
-      groups.forEach( ( g ) => {
-        let shown = 0;
-        g.chips.forEach( ( chip ) => {
-          chip.hidden = Boolean( q ) && !chip.dataset.name.includes( q );
-          if ( !chip.hidden ) shown += 1;
-        } );
-        const nameHit = Boolean( q ) && g.name.includes( q );
-        if ( nameHit ) g.chips.forEach( ( chip ) => { chip.hidden = false; } );
-        g.block.hidden = Boolean( q ) && !shown && !nameHit;
-        g.body.hidden = q ? false : !Ui.isOpen( g.key );
-        g.toggle.setAttribute( "aria-expanded" , String( !g.body.hidden ) );
-        if ( !g.block.hidden ) any = true;
-      } );
+      top.forEach( ( g ) => { if ( show( g , q , false ) ) any = true; } );
       none.hidden = !q || any;
     };
     search.addEventListener( "input" , filter );
@@ -139,13 +170,19 @@ const Sessions = {
     return box;
   },
 
-  // One folder (or, with folder null, the sessions in none): a strip with
-  // its name, how many it holds and its buttons, over its chips.
-  folderBlock( folder , inside , index ) {
+  // One folder (or, with folder null, the given sessions in none): a strip
+  // with its name, how many sessions it holds (inside its folders too) and
+  // its buttons, over the folders inside it and then its own chips.
+  folderBlock( folder , loose ) {
     const doc = Doc.doc;
     const key = this.foldKey( folder ? folder.id : "" );
+    const inside = folder ? doc.sessions.filter( ( s ) => s.folder === folder.id ) : loose;
+    const children = folder ? this.subfolders( folder.id ).map( ( f ) => this.folderBlock( f ) ) : [];
     const body = Dom.el( "div" , { class: "session-folder-body" } );
-    body.appendChild( inside.length ? this.chips( inside , null ) : Dom.el( "div" , { class: "small text-body-secondary" , text: Ui.t( "sessions.folder_empty" ) } ) );
+    children.forEach( ( g ) => body.appendChild( g.block ) );
+    const row = inside.length ? this.chips( inside , null ) : null;
+    if ( row ) body.appendChild( row );
+    else if ( !children.length ) body.appendChild( Dom.el( "div" , { class: "small text-body-secondary" , text: Ui.t( "sessions.folder_empty" ) } ) );
     const strip = Dom.el( "div" , { class: "session-folder-head" } );
     const editable = folder && !Doc.readOnly;
     const label = folder ? folder.name || Ui.t( "sessions.folder_unnamed" ) : Ui.t( "sessions.no_folder" );
@@ -160,19 +197,33 @@ const Sessions = {
       name.setAttribute( "aria-label" , Ui.t( "sessions.folder_name" ) );
       strip.appendChild( name );
     }
-    strip.appendChild( Dom.el( "span" , { class: "small text-body-secondary me-auto" , text: Ui.t( "sessions.folder_count" ).replace( "{n}" , inside.length ) } ) );
+    const family = folder ? new Set( this.family( folder.id ) ) : null;
+    const total = folder ? doc.sessions.filter( ( s ) => family.has( s.folder ) ).length : inside.length;
+    strip.appendChild( Dom.el( "span" , { class: "small text-body-secondary me-auto" , text: Ui.t( "sessions.folder_count" ).replace( "{n}" , total ) } ) );
     if ( editable ) {
-      const last = doc.session_folders.length - 1;
+      const siblings = this.subfolders( folder.parent );
+      const index = siblings.indexOf( folder );
+      // Where the folder sits: the top level, or any folder not inside it.
+      const where = Ui.select( folder.parent , [ [ "" , Ui.t( "sessions.top_level" ) ] ].concat( this.folderOptions( family ) ) , ( v ) => {
+        this.editFolder( folder.id , Ui.t( "undo.folder_moved" ) , ( f ) => { f.parent = v; } );
+        this.openPath( folder.id );
+        Designer.refresh();
+      } , { small: true , key: "sf." + folder.id + ".parent" } );
+      where.classList.add( "session-folder-parent" );
+      where.setAttribute( "aria-label" , Ui.t( "sessions.folder_parent" ) );
+      where.title = Ui.t( "sessions.folder_parent" );
+      strip.appendChild( where );
       strip.appendChild( Dom.el( "div" , { class: "row-actions flex-nowrap" , children: [
         Ui.icon( "plus-lg" , Ui.t( "sessions.add_here" ) , () => this.addSession( folder.id ) ),
+        Ui.icon( "folder-plus" , Ui.t( "sessions.add_subfolder" ) , () => this.addFolder( null , folder.id ) ),
         Ui.icon( "arrow-up" , Ui.t( "ui.move_up" ) , () => this.moveFolder( folder.id , -1 ) , { disabled: index === 0 } ),
-        Ui.icon( "arrow-down" , Ui.t( "ui.move_down" ) , () => this.moveFolder( folder.id , 1 ) , { disabled: index === last } ),
+        Ui.icon( "arrow-down" , Ui.t( "ui.move_down" ) , () => this.moveFolder( folder.id , 1 ) , { disabled: index === siblings.length - 1 } ),
         Ui.icon( "files" , Ui.t( "sessions.duplicate_folder" ) , () => this.duplicateFolder( folder.id ) ),
         Ui.icon( "trash" , Ui.t( "sessions.delete_folder" ) , () => this.deleteFolder( folder.id ) , { variant: "btn-outline-danger" } ),
       ] } ) );
     }
     const block = Dom.el( "div" , { class: "session-folder" , children: [ strip , body ] } );
-    return { block: block , body: body , toggle: toggle , key: key , name: label.toLowerCase() , chips: Array.from( body.querySelectorAll( ".picker-chip" ) ) };
+    return { block: block , body: body , toggle: toggle , key: key , name: label.toLowerCase() , children: children , chips: row ? Array.from( row.querySelectorAll( ".picker-chip" ) ) : [] };
   },
 
   editFolder( id , label , fn , options ) {
@@ -182,30 +233,54 @@ const Sessions = {
     } , options );
   },
 
+  // Up or down past the next folder in the same place: the two swap places
+  // in doc.session_folders.
   moveFolder( id , delta ) {
-    this.editFolder( id , Ui.t( "undo.folder_moved" ) , ( f , d ) => Ui.move( d.session_folders , d.session_folders.indexOf( f ) , delta ) );
+    this.editFolder( id , Ui.t( "undo.folder_moved" ) , ( f , d ) => {
+      const siblings = this.subfolders( f.parent , d );
+      const other = siblings[ siblings.indexOf( f ) + delta ];
+      if ( !other ) return;
+      const a = d.session_folders.indexOf( f );
+      const b = d.session_folders.indexOf( other );
+      d.session_folders[ a ] = other;
+      d.session_folders[ b ] = f;
+    } );
   },
 
-  // A copy of the folder, just after it, holding a copy of each session in
-  // it (new ids, so nothing is shared); the copies go at the end of the
-  // sessions, so no session already there changes its place.
+  // A copy of the folder, just after it, holding a copy of each folder and
+  // session inside it (new ids, so nothing is shared); the copied sessions
+  // go at the end of the sessions, so no session already there changes its
+  // place.
   duplicateFolder( id ) {
     const suffix = " " + Ui.t( "ui.copy_suffix" );
-    const copy = Schema.sessionFolder( "" );
+    let top = null;
     this.editFolder( id , Ui.t( "undo.folder_added" ) , ( f , d ) => {
-      copy.name = ( f.name || Ui.t( "sessions.folder_unnamed" ) ) + suffix;
-      d.session_folders.splice( d.session_folders.indexOf( f ) + 1 , 0 , copy );
-      d.sessions.filter( ( s ) => s.folder === f.id ).forEach( ( s ) => d.sessions.push( this.copySession( s , copy.id ) ) );
+      const ids = new Map();
+      const copies = this.family( f.id , d ).map( ( fid ) => {
+        const source = d.session_folders.find( ( x ) => x.id === fid );
+        const copy = fid === f.id
+          ? Schema.sessionFolder( ( f.name || Ui.t( "sessions.folder_unnamed" ) ) + suffix , f.parent )
+          : Schema.sessionFolder( source.name , ids.get( source.parent ) );
+        ids.set( fid , copy.id );
+        return copy;
+      } );
+      d.session_folders.splice( d.session_folders.indexOf( f ) + 1 , 0 , ...copies );
+      d.sessions.filter( ( s ) => ids.has( s.folder ) ).forEach( ( s ) => d.sessions.push( this.copySession( s , ids.get( s.folder ) ) ) );
+      top = ids.get( f.id );
     } );
-    Ui.setOpen( this.foldKey( copy.id ) , true );
+    if ( top ) this.openPath( top );
     Designer.refresh();
   },
 
-  // Deleting a folder keeps its sessions: they go to No folder.
+  // Deleting a folder keeps what it holds: its sessions and the folders
+  // inside it move up to the folder it sat in (or out of folders).
   deleteFolder( id ) {
     Doc.change( Ui.t( "undo.folder_deleted" ) , ( d ) => {
+      const gone = d.session_folders.find( ( f ) => f.id === id );
+      if ( !gone ) return;
       d.session_folders = d.session_folders.filter( ( f ) => f.id !== id );
-      d.sessions.forEach( ( s ) => { if ( s.folder === id ) s.folder = ""; } );
+      d.session_folders.forEach( ( f ) => { if ( f.parent === id ) f.parent = gone.parent; } );
+      d.sessions.forEach( ( s ) => { if ( s.folder === id ) s.folder = gone.parent; } );
     } , { toast: true } );
   },
 
@@ -299,15 +374,16 @@ const Sessions = {
     return Dom.el( "div" , { children: [ toggle , holder ] } );
   },
 
-  // Which folder the session is in; the last choice makes a new one.
+  // Which folder the session is in, the folders indented as they nest; the
+  // last choice makes a new one at the top level.
   folderSelect( session ) {
     const NEW = "__new";
-    const options = [ [ "" , Ui.t( "sessions.no_folder" ) ] ].concat( Doc.doc.session_folders.map( ( f ) => [ f.id , f.name || Ui.t( "sessions.folder_unnamed" ) ] ) );
+    const options = [ [ "" , Ui.t( "sessions.no_folder" ) ] ].concat( this.folderOptions() );
     if ( !Doc.readOnly ) options.push( [ NEW , Ui.t( "sessions.new_folder_option" ) ] );
     return Ui.select( session.folder , options , ( v ) => {
       if ( v === NEW ) return this.addFolder( session.id );
       this.edit( Ui.t( "undo.session_moved_folder" ) , ( s ) => { s.folder = v; } );
-      if ( v ) Ui.setOpen( this.foldKey( v ) , true );
+      this.openPath( v );
     } , { key: "ses.folder" } );
   },
 

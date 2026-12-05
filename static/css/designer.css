@@ -326,6 +326,9 @@ details.ed-section:not([open]) > summary.ed-section-head { border-bottom: 0; }
 .session-folder-name { flex: 0 1 18rem; min-width: 8rem; width: auto; font-weight: 600; }
 .session-folder-body { padding: 0.25rem 0.625rem 0.625rem 2rem; }
 .session-folder-body .picker-chips { margin-bottom: 0; }
+.session-folder-body > .session-folder { background: transparent; }
+.session-folder-body > .session-folder + .picker-chips { margin-top: 0.5rem; }
+.session-folder-parent { width: auto; max-width: 12rem; }
 .picker-dropdown { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 1rem; }
 .picker-dropdown .form-select { flex: 0 1 28rem; min-width: 12rem; width: auto; }
 .picker-dropdown .swatch { width: 1rem; height: 1rem; }

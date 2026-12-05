@@ -82,6 +82,15 @@ class ActionsTest(unittest.TestCase):
         self.act("folder.delete", id=folder)
         self.assertEqual([f["id"] for f in self.doc()["session_folders"]], [other])
 
+    def test_a_folder_with_folders_inside_is_kept(self) -> None:
+        outer = self.act("folder.add", fields={"name": "Pilot"})["id"]
+        inner = self.act("folder.add", fields={"name": "Day 1", "parent": outer})["id"]
+        with self.assertRaisesRegex(BadActionError, "still used by Day 1"):
+            self.act("folder.delete", id=outer)
+        self.act("folder.update", id=inner, fields={"parent": ""})
+        self.act("folder.delete", id=outer)
+        self.assertEqual([f["id"] for f in self.doc()["session_folders"]], [inner])
+
     def test_settings_and_the_name(self) -> None:
         self.act("settings.update", section="scanner", fields={"tr": 0.8})
         self.act("experiment.update", fields={"name": "Renamed"})

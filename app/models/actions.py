@@ -6,7 +6,9 @@ An action is `<thing>.<verb>`. The things are the lists of the document and
 what they hold; the verbs are the same for all of them:
 
     list   item      trial   phase     run   block     session   step
-    folder (session folders; a session's `folder` field holds a folder id)
+    folder (session folders; a session's `folder` field holds a folder id, and
+            a folder's `parent` field the id of the folder it sits in, "" for
+            the top level)
     add    { parent id }, fields               -> the new id
     update { parent id }, id, fields           -- only the fields given change
     delete { parent id }, id                   -- refused while something uses it
@@ -93,8 +95,9 @@ def _uses(doc: dict[str, Any], thing: str, wanted: object) -> list[str]:
         return [session.get("name") or session.get("id", "") for session in doc.get("sessions", [])
                 if any(step.get("run") == wanted for step in session.get("steps", []))]
     if thing == "folder":
-        return [session.get("name") or session.get("id", "") for session in doc.get("sessions", [])
-                if session.get("folder") == wanted]
+        return [row.get("name") or row.get("id", "")
+                for row in [*doc.get("sessions", []), *doc.get("session_folders", [])]
+                if row.get("folder") == wanted or row.get("parent") == wanted]
     return []
 
 
