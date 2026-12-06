@@ -248,6 +248,13 @@ const Api = {
   mediaFromUrl( id , url )     { return this.post( this.experimentPath( id ) + "/media/url" , { url: url } ); },
   listShareLinks( id )         { return this.request( this.experimentPath( id ) + "/share-links" ); },
   createShareLink( id , label ) { return this.post( this.experimentPath( id ) + "/share-links" , { label: label } ); },
+  listCalendarFeeds( id )      { return this.request( this.experimentPath( id ) + "/calendar-feeds" ); },
+  createCalendarFeed( id , kind , participant , label ) {
+    return this.post( this.experimentPath( id ) + "/calendar-feeds" , { kind: kind , participant: participant , label: label } );
+  },
+  revokeCalendarFeed( id , feedId ) {
+    return this.post( this.experimentPath( id ) + "/calendar-feeds/" + encodeURIComponent( feedId ) + "/revoke" );
+  },
   revokeShareLink( id , linkId ) {
     return this.post( this.experimentPath( id ) + "/share-links/" + encodeURIComponent( linkId ) + "/revoke" );
   },

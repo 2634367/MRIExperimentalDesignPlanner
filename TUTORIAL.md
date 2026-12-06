@@ -221,6 +221,29 @@ A break, automatic or typed in, belongs to the run before it. When a session pla
 
 **Play / run the session…** plays every run in order, drawn together, so **Not within a session** holds across all of them.
 
+## Days
+
+Days, right after Sessions, is the study on a calendar: which participant comes on which day, at what time, for which session. A booking is one participant doing one session; a day is just the bookings that share its date, plus an optional note (who booked the scanner, QA).
+
+- **Month** shows the study at a glance, one chip per visit, coloured by session. Drag a chip to another day to move it.
+- **Week** puts a week's visits on a time axis. Visits that overlap on the scanner are outlined in red.
+- **Day** expands every visit into its steps at clock times: setup, structurals, each run with its trials and blocks, automatic breaks. Each run or scan shows its scanner card; open it to read every page of the card. **Run** opens the run dialog with that participant and visit number filled in.
+- **Participants** lists everyone by their BIDS label (`sub-01`), how many visits they have booked against what the sessions add up to, and their next visit.
+
+### Booking
+
+**Book a visit** takes a date, start time, participant and session. Its length comes from the session unless you type minutes, and its visit number (the `ses-` label) counts from that participant's visits in date order unless you type one. A visit can be planned, done or cancelled; a cancelled one stays on the calendar but takes no scanner time.
+
+**Auto-fill** drafts the whole study from the budget on Overview (participants, sessions per week) and each session's count. Pick the first day, the scanning days, start times, the days between one participant's visits and how many visits a day at most. It books each participant's visits in session order in the first free slot, and shows what it would do before it does it. It is a plain fill, not an optimiser: move anything afterwards by hand. With "Replace planned visits" it starts again from scratch, keeping only visits marked done or cancelled; without it, it only books what is still missing.
+
+### Calendars
+
+The calendar's time zone (Calendar settings) is the zone every time on the screen is in; calendar apps convert from it. **Export .ics** downloads every visit in full; a participant's download icon gives only theirs.
+
+A **live link** is an address anyone can open without signing in, and it follows the plan as you change it. Subscribe to it in Google Calendar, Apple Calendar or Outlook, or open its page to print. A study link shows every visit with its steps and cards, for the scanning team. A participant's link shows only their own visits, with the time, the place and the note for participants, and never a session name, a step or another participant. The link is shown once when it is made; revoke it to stop it working.
+
+**Week at a glance** (Participants) is the same thing as a printable sheet to hand over.
+
 ## Overview
 
 **Overview** adds up what the design costs.

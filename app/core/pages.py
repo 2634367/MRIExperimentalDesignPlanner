@@ -24,13 +24,13 @@ TOP_SCREENS = frozenset({
 
 # Screens of one experiment: /<slug>/<screen>[/<item>].
 DOC_SCREENS = frozenset({
-    "overview", "prompts", "pictures", "trials", "runs", "sessions", "results", "hrf", "report", "builder", "settings",
+    "overview", "prompts", "pictures", "trials", "runs", "sessions", "days", "results", "hrf", "report", "builder", "settings",
 })
 
 # First path parts an experiment slug can never be, because something else
 # already lives there. The browser gives such an experiment "-experiment".
 RESERVED = TOP_SCREENS | DOC_SCREENS | frozenset({
-    "api", "s", "login", "join", "js", "css", "vendor", "mcp", "metrics", "media",
+    "api", "s", "cal", "login", "join", "js", "css", "vendor", "mcp", "metrics", "media",
     "index.html", "favicon.ico", "robots.txt", "wsu-mark.svg",
 })
 

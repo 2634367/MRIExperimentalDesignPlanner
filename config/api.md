@@ -17,6 +17,7 @@ This file is generated: do not edit it. Change the docs next to the handlers and
 - [Owner](#owner)
 - [Webhooks](#webhooks)
 - [Monitoring](#monitoring)
+- [Calendar](#calendar)
 - [Experiments](#experiments)
 - [Scanner cards](#scanner-cards)
 - [Share links](#share-links)
@@ -3844,6 +3845,143 @@ Prometheus metrics
 
 Text, as `text/plain`.
 
+## Calendar
+
+| Method | Path | Summary | Who may call |
+|---|---|---|---|
+| GET | [`/api/experiments/{experiment_id}/calendar-feeds`](#get-apiexperimentsexperiment_idcalendar-feeds) | List an experiment's calendar feeds | browser session or API key, anyone signed in |
+| POST | [`/api/experiments/{experiment_id}/calendar-feeds`](#post-apiexperimentsexperiment_idcalendar-feeds) | Make a calendar feed | browser session only, anyone signed in |
+| POST | [`/api/experiments/{experiment_id}/calendar-feeds/{feed_id}/revoke`](#post-apiexperimentsexperiment_idcalendar-feedsfeed_idrevoke) | Revoke a calendar feed | browser session or API key, anyone signed in |
+| GET | [`/api/experiments/{experiment_id}/calendar.ics`](#get-apiexperimentsexperiment_idcalendarics) | Download the calendar as an .ics file | browser session or API key, anyone signed in |
+| GET | [`/cal/{credential}`](#get-calcredential) | A calendar feed's file or page | anyone |
+
+### GET /api/experiments/{experiment_id}/calendar-feeds
+
+List an experiment's calendar feeds
+
+The calendar links that are out there: id, kind, participant, label, who made it, when, and whether it still works. Making one needs a browser.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`list_calendar_feeds`](mcp.md#list_calendar_feeds) |
+| Errors | 400, 401, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `experiment_id` | path | string | yes |  | The experiment's id, from GET /api/experiments (list_experiments over MCP). |
+
+**Reply 200**: Success
+
+Array of [`CalendarFeed`](#calendarfeed).
+
+### POST /api/experiments/{experiment_id}/calendar-feeds
+
+Make a calendar feed
+
+A link a calendar app can subscribe to, shown once. Whoever holds it can read the calendar it names and nothing else.
+
+|  |  |
+|---|---|
+| Who may call | browser session only, anyone signed in |
+| Errors | 400, 401, 403, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `experiment_id` | path | string | yes |  | The experiment's id, from GET /api/experiments (list_experiments over MCP). |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `kind` | string | yes |  | study: every visit, with who and which session, for staff. participant: one participant's own visits. |
+| `label` | string | no |  | What the link is for. Cut to 80 characters. |
+| `participant` | string | no |  | The participant's id. Required for a participant feed. |
+
+**Reply 201**: Created
+
+[`NewCalendarFeed`](#newcalendarfeed).
+
+### POST /api/experiments/{experiment_id}/calendar-feeds/{feed_id}/revoke
+
+Revoke a calendar feed
+
+Stops a calendar link working, for good.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`revoke_calendar_feed`](mcp.md#revoke_calendar_feed) |
+| Errors | 400, 401, 403, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `experiment_id` | path | string | yes |  | The experiment's id, from GET /api/experiments (list_experiments over MCP). |
+| `feed_id` | path | string | yes |  | The feed's id, from GET /api/experiments/{experiment_id}/calendar-feeds (list_calendar_feeds over MCP). |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `ok` | boolean | yes |  |  |
+
+### GET /api/experiments/{experiment_id}/calendar.ics
+
+Download the calendar as an .ics file
+
+Every booking of the experiment, for staff; or with participant, only that participant's visits without staff details.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | None, HTTP only: A file, not JSON: it goes over HTTP, with the same key. |
+| Errors | 400, 401, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `experiment_id` | path | string | yes |  | The experiment's id, from GET /api/experiments (list_experiments over MCP). |
+| `participant` | query | string | no |  | A participant's id (from the experiment's calendar.participants). Given, the file holds only that participant's visits, as the participant sees them; left out, it is the whole calendar for staff. |
+
+**Reply 200**: The calendar, as an attachment
+
+Text, as `text/calendar; charset=utf-8`.
+
+### GET /cal/{credential}
+
+A calendar feed's file or page
+
+Public: the link is the permission. Every way it can fail answers the same 404.
+
+|  |  |
+|---|---|
+| Who may call | anyone |
+| Errors | 400, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `credential` | path | string | yes |  | The feed's credential: what follows /cal/ in the link, with or without the .ics that makes it the calendar file. |
+
+**Reply 200**: The .ics file when the credential ends in .ics (text/calendar); otherwise a printable HTML page of the same visits
+
+Text, as `text/calendar`.
+
 ## Experiments
 
 | Method | Path | Summary | Who may call |
@@ -5301,6 +5439,18 @@ The shapes the routes above refer to by name.
 | `request_id` | string | no |  | On a 5xx: the reference that finds this failure in the log. |
 | `status` | integer | no |  | When it failed: the status the route would have answered. |
 
+### CalendarFeed
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `created_at` | string (date-time) | yes |  |  |
+| `created_by` | integer | yes |  | The user id of whoever made it. |
+| `id` | string | yes |  |  |
+| `kind` | string | yes |  | study (every visit, for staff) or participant (one participant's own visits). |
+| `label` | string | yes |  |  |
+| `participant` | string | yes |  | The participant's id for a participant feed; empty for a study feed. |
+| `revoked` | boolean | yes |  |  |
+
 ### Error
 
 | Field | Type | Required | Limits | Description |
@@ -5548,6 +5698,23 @@ One of these:
 | `revoked_at` | string (date-time) | no |  |  |
 | `role` | string | yes | one of `admin`, `user`, `viewer` |  |
 | `user_id` | integer | yes |  |  |
+
+### NewCalendarFeed
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `created_at` | string (date-time) | yes |  |  |
+| `created_by` | integer | yes |  | The user id of whoever made it. |
+| `ics_path` | string | yes |  | /cal/<credential>.ics: the calendar file to subscribe to. Shown once. |
+| `ics_url` | string | yes |  | The calendar file, as a full https:// address. |
+| `id` | string | yes |  |  |
+| `kind` | string | yes |  | study (every visit, for staff) or participant (one participant's own visits). |
+| `label` | string | yes |  |  |
+| `page_url` | string | yes |  | The printable page, as a full address. |
+| `participant` | string | yes |  | The participant's id for a participant feed; empty for a study feed. |
+| `path` | string | yes |  | /cal/<credential>: the printable page. Shown once. |
+| `revoked` | boolean | yes |  |  |
+| `webcal_url` | string | yes |  | The calendar file as a webcal:// address, which opens the person's calendar app. |
 
 ### NewShareLink
 

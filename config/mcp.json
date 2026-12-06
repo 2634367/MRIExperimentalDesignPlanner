@@ -16,6 +16,10 @@
       "route": "GET /api/api.md"
     },
     {
+      "reason": "A file, not JSON: it goes over HTTP, with the same key.",
+      "route": "GET /api/experiments/{experiment_id}/calendar.ics"
+    },
+    {
       "reason": "Figures are drawn in the browser; their bytes are fetched over HTTP.",
       "route": "GET /api/experiments/{experiment_id}/figures"
     },
@@ -2702,6 +2706,32 @@
         "destructiveHint": false,
         "openWorldHint": false,
         "readOnlyHint": true,
+        "title": "List an experiment's calendar feeds"
+      },
+      "description": "The calendar links that are out there: id, kind, participant, label, who made it, when, and whether it still works. Making one needs a browser.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "experiment_id": {
+            "description": "The experiment's id, from GET /api/experiments (list_experiments over MCP).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "experiment_id"
+        ],
+        "type": "object"
+      },
+      "name": "list_calendar_feeds",
+      "route": "GET /api/experiments/{experiment_id}/calendar-feeds",
+      "title": "List an experiment's calendar feeds"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
         "title": "List experiments"
       },
       "description": "Every experiment this account owns or can edit: id, name, owner, editors, revision and when it last changed.",
@@ -2950,6 +2980,37 @@
       "name": "restore_scanner_card_backup",
       "route": "POST /api/scanner-cards/{card_id}/backups/restore",
       "title": "Put a scanner card back to a backup"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Revoke a calendar feed"
+      },
+      "description": "Stops a calendar link working, for good. feed_id is from list_calendar_feeds.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "experiment_id": {
+            "description": "The experiment's id, from GET /api/experiments (list_experiments over MCP).",
+            "type": "string"
+          },
+          "feed_id": {
+            "description": "The feed's id, from GET /api/experiments/{experiment_id}/calendar-feeds (list_calendar_feeds over MCP).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "experiment_id",
+          "feed_id"
+        ],
+        "type": "object"
+      },
+      "name": "revoke_calendar_feed",
+      "route": "POST /api/experiments/{experiment_id}/calendar-feeds/{feed_id}/revoke",
+      "title": "Revoke a calendar feed"
     },
     {
       "adminOnly": false,

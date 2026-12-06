@@ -20,7 +20,13 @@
 //                  phases[{ duration, layers[], response{ keys, ends_phase, correct }, modelled }] }
 //   runs[]       { tr, dummy_volumes (0 / -1: the scanner's), card, instructions, lead_in, lead_out,
 //                  blocks[{ mix[{ trial_type, count }], repeat, order, rest_after }] }
-//   sessions[]   { count, auto_break_minutes, steps[{ kind: run|scan|break, run, name, minutes, card, repeat }] }
+//   sessions[]   { count, auto_break_minutes, steps[{ kind: run|scan|break, run, name, minutes, card, repeat }],
+//                  estimate{ minutes, outline[{ kind, name, minutes, card_label }] } (derived, see Days.estimate) }
+//   calendar     { timezone, location, participant_title, participant_note,
+//                  participants[{ id, label, notes }],
+//                  bookings[{ id, date, start, minutes (0: the session's estimate), participant, session,
+//                             visit (0: count it), status: planned|done|cancelled, notes }],
+//                  day_notes{ date: text }, autofill{ start_date, weekdays[], slots[], min_gap_days, per_day_max } }
 //   figures[]    { name, trial_types[] (ids, panel order), columns, one_trial, trim_lead_in,
 //                  same_scale, notes, color_key, show_calc, show_jitter }: the Figure builder's saved grids of response charts
 //
@@ -73,6 +79,7 @@ const Schema = {
   SHAPES: [ "circle" , "square" , "triangle" , "diamond" , "cross" , "polygon" ],
   COLUMN_TYPES: [ "text" , "image" , "number" ],
   STEP_KINDS: [ "run" , "scan" , "break" ],
+  BOOKING_STATUSES: [ "planned" , "done" , "cancelled" ],
   // The canonical (SPM-style) double gamma, and the range each slider allows.
   HRF_DEFAULTS: { peak_delay: 6 , peak_dispersion: 1 , undershoot_delay: 16 , undershoot_dispersion: 1 , undershoot_ratio: 6 , span: 32 },
   HRF_RANGES: {
@@ -193,6 +200,14 @@ const Schema = {
   sessionFolder( name , parent ) {
     return { id: this.uid( "sf" ) , name: name || "" , parent: parent || "" };
   },
+  // Someone who comes to the scanner, known only by their BIDS label.
+  participant( label ) {
+    return { id: this.uid( "par" ) , label: label || "" , notes: "" };
+  },
+  // One visit on the calendar: who does which session, when.
+  booking( date , start , participant , session ) {
+    return { id: this.uid( "bk" ) , date: date || "" , start: start || "09:00" , minutes: 0 , participant: participant || "" , session: session || "" , visit: 0 , status: "planned" , notes: "" };
+  },
 
   // -- normalise: every field present, every value the right type ---------
 
@@ -289,6 +304,18 @@ const Schema = {
     // jitter is its duration and seconds only what it goes back to.
     const lead = ( raw , seconds ) => Object.assign( screen( raw , seconds ) , {
       jitter: raw && raw.jitter && this.DURATION_KINDS.includes( raw.jitter.kind ) && raw.jitter.kind !== "fixed" ? duration( raw.jitter ) : null,
+    } );
+
+    // What Days.estimate wrote: a session's length and its steps, kept so the
+    // server can put them in a calendar feed without timing anything itself.
+    const estimate = ( raw ) => ( {
+      minutes: Math.round( num( raw && raw.minutes , 0 , 0 , 100000 ) ),
+      outline: arr( raw && raw.outline ).slice( 0 , 500 ).map( ( o ) => ( {
+        kind: [ "run" , "scan" , "break" ].includes( o && o.kind ) ? o.kind : "break",
+        name: str( o && o.name ).slice( 0 , 200 ),
+        minutes: Math.round( num( o && o.minutes , 0 , 0 , 100000 ) * 10 ) / 10,
+        card_label: str( o && o.card_label ).slice( 0 , 200 ),
+      } ) ),
     } );
 
     const out = {
@@ -422,6 +449,7 @@ const Schema = {
           enabled: !( step && step.enabled === false ),
           repeat: Math.round( num( step && step.repeat , 1 , 1 , 100 ) ),
         } ) ),
+        estimate: estimate( session && session.estimate ),
       } ) ),
     };
     // Folders, each id once; a session whose folder is gone has none. A
@@ -459,7 +487,59 @@ const Schema = {
       show_calc: !( fig && fig.show_calc === false ),
       show_jitter: !( fig && fig.show_jitter === false ),
     } ) );
+    out.calendar = this.calendar( doc.calendar , { num: num , str: str , arr: arr , id: id } );
     return out;
+  },
+
+  // The Days screen's calendar. Bookings whose participant or session is gone
+  // stay (Validate flags them): deleting a session must not quietly erase
+  // somebody's appointment.
+  calendar( raw , h ) {
+    const c = raw && typeof raw === "object" ? raw : {};
+    const date = ( v ) => ( typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test( v ) ? v : "" );
+    const time = ( v , fallback ) => {
+      const m = typeof v === "string" && v.match( /^(\d{1,2}):(\d{2})$/ );
+      if ( !m || Number( m[ 1 ] ) > 23 || Number( m[ 2 ] ) > 59 ) return fallback;
+      return m[ 1 ].padStart( 2 , "0" ) + ":" + m[ 2 ];
+    };
+    const zone = typeof c.timezone === "string" && /^[A-Za-z0-9_+\-\/]{1,64}$/.test( c.timezone ) ? c.timezone : "";
+    const participants = h.arr( c.participants ).slice( 0 , 5000 ).map( ( p ) => ( {
+      id: h.id( p && p.id , "par" ) , label: h.str( p && p.label ).replace( /[^A-Za-z0-9_-]/g , "" ).slice( 0 , 64 ) , notes: h.str( p && p.notes ).slice( 0 , 2000 ),
+    } ) ).filter( ( p , i , all ) => all.findIndex( ( q ) => q.id === p.id ) === i );
+    const bookings = h.arr( c.bookings ).slice( 0 , 20000 ).map( ( b ) => ( {
+      id: h.id( b && b.id , "bk" ) , date: date( b && b.date ) , start: time( b && b.start , "09:00" ) ,
+      minutes: Math.round( h.num( b && b.minutes , 0 , 0 , 1440 ) ) ,
+      participant: h.str( b && b.participant ) , session: h.str( b && b.session ) ,
+      visit: Math.round( h.num( b && b.visit , 0 , 0 , 1000 ) ) ,
+      status: this.BOOKING_STATUSES.includes( b && b.status ) ? b.status : "planned" ,
+      notes: h.str( b && b.notes ).slice( 0 , 2000 ),
+    } ) ).filter( ( b , i , all ) => b.date && all.findIndex( ( x ) => x.id === b.id ) === i );
+    const dayNotes = {};
+    if ( c.day_notes && typeof c.day_notes === "object" ) {
+      Object.keys( c.day_notes ).slice( 0 , 5000 ).forEach( ( d ) => {
+        const text = h.str( c.day_notes[ d ] ).slice( 0 , 2000 );
+        if ( date( d ) && text ) dayNotes[ d ] = text;
+      } );
+    }
+    const a = c.autofill && typeof c.autofill === "object" ? c.autofill : {};
+    const weekdays = h.arr( a.weekdays ).map( Number ).filter( ( d , i , all ) => Number.isInteger( d ) && d >= 1 && d <= 7 && all.indexOf( d ) === i ).sort();
+    const slots = h.arr( a.slots ).map( ( t ) => time( t , "" ) ).filter( ( t , i , all ) => t && all.indexOf( t ) === i ).sort();
+    return {
+      timezone: zone,
+      location: h.str( c.location ).slice( 0 , 500 ),
+      participant_title: h.str( c.participant_title ).slice( 0 , 200 ),
+      participant_note: h.str( c.participant_note ).slice( 0 , 4000 ),
+      participants: participants,
+      bookings: bookings,
+      day_notes: dayNotes,
+      autofill: {
+        start_date: date( a.start_date ),
+        weekdays: Array.isArray( a.weekdays ) ? weekdays : [ 1 , 2 , 3 , 4 , 5 ],
+        slots: Array.isArray( a.slots ) ? slots : [ "09:00" , "13:00" ],
+        min_gap_days: Math.round( h.num( a.min_gap_days , 1 , 0 , 365 ) ),
+        per_day_max: Math.round( h.num( a.per_day_max , 0 , 0 , 100 ) ),
+      },
+    };
   },
 
   // A saved Figure builder grid.

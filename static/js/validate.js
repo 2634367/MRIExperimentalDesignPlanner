@@ -190,7 +190,36 @@ const Validate = {
     }
     const calendar = Timing.calendar( doc );
     if ( !calendar.fits ) say( "warning" , "overview" , null , "over_calendar" , { needed: calendar.weeksNeeded , available: calendar.weeksAvailable , sessions: calendar.sessions } );
+    this.days( doc , say );
     return problems;
+  },
+
+  // The Days screen's bookings: warnings only, since a plan on paper can
+  // always be put right before the day comes. Each links to its day.
+  days( doc , say ) {
+    const cal = doc.calendar;
+    if ( !cal.bookings.length ) return;
+    const sessionIds = new Set( doc.sessions.map( ( s ) => s.id ) );
+    const people = new Map( cal.participants.map( ( p ) => [ p.id , p ] ) );
+    if ( !cal.timezone ) say( "warning" , "days" , null , "days_no_zone" );
+    cal.bookings.forEach( ( b ) => {
+      if ( b.status === "cancelled" ) return;
+      if ( !sessionIds.has( b.session ) ) say( "warning" , "days" , b.date , "booking_session_gone" , { date: b.date , time: b.start } );
+      if ( !people.has( b.participant ) ) say( "warning" , "days" , b.date , "booking_no_participant" , { date: b.date , time: b.start } );
+    } );
+    const clashes = Days.clashes( doc );
+    const clashDates = new Set( cal.bookings.filter( ( b ) => clashes.has( b.id ) ).map( ( b ) => b.date ) );
+    clashDates.forEach( ( date ) => say( "warning" , "days" , date , "booking_clash" , { date: date } ) );
+    const planned = Days.planned( doc );
+    cal.participants.forEach( ( p ) => {
+      const n = cal.bookings.filter( ( b ) => b.participant === p.id && b.status !== "cancelled" ).length;
+      if ( n && n !== planned ) say( "warning" , "days" , null , "participant_visits" , { participant: p.label || p.id , booked: n , planned: planned } );
+    } );
+    const live = cal.bookings.filter( ( b ) => b.status !== "cancelled" ).map( ( b ) => b.date ).sort();
+    if ( live.length && doc.budget.weeks_available > 0 ) {
+      const weeks = Math.ceil( ( Days.daysBetween( Days.monday( live[ 0 ] ) , live[ live.length - 1 ] ) + 1 ) / 7 );
+      if ( weeks > doc.budget.weeks_available ) say( "warning" , "days" , null , "days_over_weeks" , { weeks: weeks , available: doc.budget.weeks_available } );
+    }
   },
 
   // Where something is used, for "can't delete, still used by ...".

@@ -20,3 +20,5 @@ Pillow==12.3.0
 # dependency et-xmlfile.
 openpyxl==3.1.5
 msgspec==0.22.0
+# IANA time zone data for app/core/ics.py: Alpine has no system zoneinfo.
+tzdata==2026.2

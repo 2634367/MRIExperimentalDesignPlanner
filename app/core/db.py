@@ -68,6 +68,8 @@ BUCKET_SEEN = "seen_items"
 BUCKET_PUBLISHED = "published"
 # How each run went, per experiment (app/models/results.py).
 BUCKET_RESULTS = "run_results"
+# Calendar subscription links, per experiment (app/models/calendar_feeds.py).
+BUCKET_CALENDAR_FEEDS = "calendar_feeds"
 
 BUCKETS = (
     BUCKET_USERS,
@@ -90,6 +92,7 @@ BUCKETS = (
     BUCKET_SEEN,
     BUCKET_PUBLISHED,
     BUCKET_RESULTS,
+    BUCKET_CALENDAR_FEEDS,
 )
 
 # How long a writer waits for another writer before giving up. Without it a

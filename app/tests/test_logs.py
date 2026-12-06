@@ -46,6 +46,8 @@ class RedactTest(LogsTestCase):
     def test_credentials_never_survive(self) -> None:
         self.assertEqual(logs.redact("/login/abc.def"), "/login/…")
         self.assertEqual(logs.redact("/join/xyz"), "/join/…")
+        self.assertEqual(logs.redact("/s/abc.def/media/0123.png"), "/s/…")
+        self.assertEqual(logs.redact("/cal/abc.def.ics"), "/cal/…")
         self.assertEqual(logs.redact("/api/me"), "/api/me")
         self.assertEqual(logs.redact("/login/"), "/login/")
         # S6: in any case. Starlette answers /LOGIN/... with a 404 (see

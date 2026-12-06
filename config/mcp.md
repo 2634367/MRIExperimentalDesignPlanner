@@ -70,6 +70,7 @@ Every tool POST /mcp offers. Written by scripts/api_docs.sh from the registered 
 | [`get_published`](#get_published) | [`GET /api/experiments/{experiment_id}/published`](api.md#get-apiexperimentsexperiment_idpublished) | any key | What was last published |
 | [`get_scanner_card`](#get_scanner_card) | [`GET /api/scanner-cards/{card_id}`](api.md#get-apiscanner-cardscard_id) | any key | Read a scanner card |
 | [`label_my_session`](#label_my_session) | [`POST /api/account/sessions/{session_id}/label`](api.md#post-apiaccountsessionssession_idlabel) | any key | Name one of your devices |
+| [`list_calendar_feeds`](#list_calendar_feeds) | [`GET /api/experiments/{experiment_id}/calendar-feeds`](api.md#get-apiexperimentsexperiment_idcalendar-feeds) | any key | List an experiment's calendar feeds |
 | [`list_experiments`](#list_experiments) | [`GET /api/experiments`](api.md#get-apiexperiments) | any key | List experiments |
 | [`list_my_sessions`](#list_my_sessions) | [`GET /api/account/sessions`](api.md#get-apiaccountsessions) | any key | Your signed-in devices |
 | [`list_scanner_card_backups`](#list_scanner_card_backups) | [`GET /api/scanner-cards/{card_id}/backups`](api.md#get-apiscanner-cardscard_idbackups) | any key | A scanner card's backups |
@@ -80,6 +81,7 @@ Every tool POST /mcp offers. Written by scripts/api_docs.sh from the registered 
 | [`psychopy_status`](#psychopy_status) | [`GET /api/psychopy`](api.md#get-apipsychopy) | any key | Can this server run PsychoPy |
 | [`rename_account`](#rename_account) | [`POST /api/account/rename`](api.md#post-apiaccountrename) | any key | Rename your account |
 | [`restore_scanner_card_backup`](#restore_scanner_card_backup) | [`POST /api/scanner-cards/{card_id}/backups/restore`](api.md#post-apiscanner-cardscard_idbackupsrestore) | any key | Put a scanner card back to a backup |
+| [`revoke_calendar_feed`](#revoke_calendar_feed) | [`POST /api/experiments/{experiment_id}/calendar-feeds/{feed_id}/revoke`](api.md#post-apiexperimentsexperiment_idcalendar-feedsfeed_idrevoke) | any key | Revoke a calendar feed |
 | [`revoke_my_other_sessions`](#revoke_my_other_sessions) | [`POST /api/account/sessions/revoke-others`](api.md#post-apiaccountsessionsrevoke-others) | any key | Sign out all your devices |
 | [`revoke_my_session`](#revoke_my_session) | [`POST /api/account/sessions/{session_id}/revoke`](api.md#post-apiaccountsessionssession_idrevoke) | any key | Sign out one of your devices |
 | [`revoke_my_session_bulk`](#revoke_my_session_bulk) | [`POST /api/bulk/account/sessions/revoke`](api.md#post-apibulkaccountsessionsrevoke) | any key | Sign out one of your devices, for many at once |
@@ -1157,6 +1159,22 @@ Give one of your devices a name (at most 80 characters; empty clears it). expect
 | `label` | string | yes | at most 80 characters | At most 80 characters. |
 | `session_id` | string | yes |  | The device's id, from GET /api/account/sessions or GET /api/admin/users/{user_id}/sessions (list_my_sessions or admin_list_user_sessions over MCP). |
 
+## list_calendar_feeds
+
+The calendar links that are out there: id, kind, participant, label, who made it, when, and whether it still works. Making one needs a browser.
+
+|  |  |
+|---|---|
+| Route | [`GET /api/experiments/{experiment_id}/calendar-feeds`](api.md#get-apiexperimentsexperiment_idcalendar-feeds) |
+| Read only | yes |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `experiment_id` | string | yes |  | The experiment's id, from GET /api/experiments (list_experiments over MCP). |
+
 ## list_experiments
 
 Every experiment this account owns or can edit: id, name, owner, editors, revision and when it last changed.
@@ -1317,6 +1335,23 @@ Makes an earlier version (revision, from its backups) the card again. What it re
 |---|---|---|---|---|
 | `card_id` | string | yes |  | The card's id, its slug: from GET /api/scanner-cards (list_scanner_cards over MCP). |
 | `revision` | integer | yes |  | The backup's revision, from its backups (list_scanner_card_backups over MCP). |
+
+## revoke_calendar_feed
+
+Stops a calendar link working, for good. feed_id is from list_calendar_feeds.
+
+|  |  |
+|---|---|
+| Route | [`POST /api/experiments/{experiment_id}/calendar-feeds/{feed_id}/revoke`](api.md#post-apiexperimentsexperiment_idcalendar-feedsfeed_idrevoke) |
+| Read only | no |
+| Destructive | yes |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `experiment_id` | string | yes |  | The experiment's id, from GET /api/experiments (list_experiments over MCP). |
+| `feed_id` | string | yes |  | The feed's id, from GET /api/experiments/{experiment_id}/calendar-feeds (list_calendar_feeds over MCP). |
 
 ## revoke_my_other_sessions
 
@@ -1570,6 +1605,7 @@ Routes an API key may call that have no tool, and why.
 | [`GET /api/admin/users/{user_id}/keys`](api.md#get-apiadminusersuser_idkeys) | Manages API keys, which no MCP tool does. |
 | [`GET /api/api.json`](api.md#get-apiapijson) | The API reference itself; GET /api/mcp.json is the MCP one. |
 | [`GET /api/api.md`](api.md#get-apiapimd) | The API reference itself, for people; GET /api/api.json is the same as JSON. |
+| [`GET /api/experiments/{experiment_id}/calendar.ics`](api.md#get-apiexperimentsexperiment_idcalendarics) | A file, not JSON: it goes over HTTP, with the same key. |
 | [`GET /api/experiments/{experiment_id}/figures`](api.md#get-apiexperimentsexperiment_idfigures) | Figures are drawn in the browser; their bytes are fetched over HTTP. |
 | [`GET /api/experiments/{experiment_id}/figures/{name}`](api.md#get-apiexperimentsexperiment_idfiguresname) | Figure bytes: MCP messages are JSON. |
 | [`GET /api/experiments/{experiment_id}/media/{filename}`](api.md#get-apiexperimentsexperiment_idmediafilename) | Picture bytes: MCP messages are JSON. |

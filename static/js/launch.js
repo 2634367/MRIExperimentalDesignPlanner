@@ -35,13 +35,15 @@ const RunDialog = {
     try { window.localStorage.setItem( "run-" + key , value ); } catch ( error ) { /* not remembered */ }
   },
 
-  // { title, kind: "trial" | "run" | "session", build( options ) -> plans }
+  // { title, kind: "trial" | "run" | "session", build( options ) -> plans,
+  //   participant, visit } -- the last two from a booking on Days, which
+  //   fill the dialog in instead of what this browser remembers.
   open( spec ) {
     const t = ( key ) => I18n.get( key );
     const locked = spec.kind === "trial" ? 0 : Doc.doc.schedule.seed;
     const state = {
       seed: locked || Compile.newSeed(),
-      participant: this.remembered( "participant" , "" ),
+      participant: spec.participant || this.remembered( "participant" , "" ),
       scanner: spec.kind === "trial" ? "none" : this.remembered( "scanner" , "simulate" ),
       windowed: spec.kind === "trial" || this.remembered( "windowed" , "1" ) === "1",
       speed: spec.kind === "trial" ? 1 : Number( this.remembered( "speed" , "1" ) ),
@@ -49,7 +51,7 @@ const RunDialog = {
       flip: this.remembered( "flip" , "none" ),
       debug: false,
       blocks: 0,          // a pilot: only the first N blocks; 0 for all of them
-      visit: 0,           // typed in; 0 means work it out
+      visit: spec.visit || 0,  // typed in; 0 means work it out
       nextVisit: 0,       // one past this participant's highest recorded visit
       seen: null,         // what this participant has been shown before
     };
@@ -138,7 +140,7 @@ const RunDialog = {
     } );
     windowed.querySelector( "input" ).disabled = false;
     const whole = ( v , limit ) => Math.max( 0 , Math.min( limit , Math.round( Number( v ) ) || 0 ) );
-    visitInput = Ui.input( "number" , "" , ( v ) => {
+    visitInput = Ui.input( "number" , state.visit || "" , ( v ) => {
       state.visit = whole( v , 999 );
       compile();
     } , { min: 1 , max: 999 , step: 1 } );

@@ -154,6 +154,7 @@ The sidebar shows the design screens once an experiment is open.
 | Design | Trial types | Phases, durations, jitter, what is on screen, recorded keys, which phases are modelled. Predicted response graph. |
 | Design | Runs | Instructions, lead-in, blocks, rests, lead-out. Length, volumes, timeline and Design efficiency. |
 | Design | Sessions | Steps of a visit: runs, other scans, breaks. |
+| Design | Days | When each participant comes: a month, week and day calendar, each visit expanded to its steps and scanner cards; Auto-fill, .ics export and live calendar links. |
 | Design | Results | How each run brought back went: screens shown, onset error, dropped frames, pulses, and a verdict. Not on a share link. |
 | Setup | Overview | Name and identity fields, scanner hours, calendar, limits, trial totals, Things to fix. |
 | Setup | Prompts | Prompt lists: columns, items, CSV import and export. |

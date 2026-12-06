@@ -100,7 +100,7 @@ const Doc = {
     const id = this.id;
     const before = this.snapshot();
     fn( this.doc );
-    this.doc = Schema.normalise( this.doc );
+    this.doc = Days.estimate( Schema.normalise( this.doc ) );
     const after = this.snapshot();
     if ( before === after ) return;
     this.touch( settings.reason || "change" );

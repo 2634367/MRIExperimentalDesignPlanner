@@ -175,6 +175,11 @@ A card is `{label, role, note, pages: [{name, rows: [{parameter, value, indent}]
 | `GET /api/experiments/{id}/share-links` | Key | The links. |
 | `POST /api/experiments/{id}/share-links` | Session | `{label}`. A link is a credential. |
 | `POST /api/experiments/{id}/share-links/{link}/revoke` | Key | |
+| `GET /api/experiments/{id}/calendar.ics` | Key | The Days calendar as a file; `?participant=<id>` for one participant's own visits only. |
+| `GET /api/experiments/{id}/calendar-feeds` | Key | The calendar links. |
+| `POST /api/experiments/{id}/calendar-feeds` | Session | `{kind: study\|participant, participant, label}`. Answers once with `ics_url`, `webcal_url`, `page_url`. |
+| `POST /api/experiments/{id}/calendar-feeds/{feed}/revoke` | Key | |
+| `GET /cal/{credential}` (`.ics` for the file) | none | Public: the link is the permission. Same 404 for every failure. |
 | `GET /s/{credential}` | Public | The app, read-only. |
 | `GET /s/{credential}/media/{sha}.{ext}` | Public | A picture. |
 | `POST /api/share/open` | Public | `{credential}`. Answers `{id, name, label, revision, doc}`. |
@@ -299,6 +304,8 @@ Any key:
 | `set_experiment_editors` | `experiment_id`, `editors` | The row. `editors` is a list of user ids from `list_team`. Owner only. |
 | `get_published` | `experiment_id` | The manifest of the last publish, as `GET /api/experiments/{id}/published`. |
 | `list_share_links` | `experiment_id` | `{links}`. |
+| `list_calendar_feeds` | `experiment_id` | `{feeds}`. |
+| `revoke_calendar_feed` | `experiment_id`, `feed_id` | `{ok}`. |
 | `revoke_share_link` | `experiment_id`, `link_id` | `{ok}`. The link stops working for good. Destructive. |
 | `psychopy_status` | `refresh` (optional) | As `GET /api/psychopy`. |
 
