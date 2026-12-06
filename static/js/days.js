@@ -509,14 +509,23 @@ const Days = {
     if ( clashes.has( booking.id ) ) parts.push( Dom.el( "div" , { class: "alert alert-danger py-1 px-2 small" , text: Ui.t( "days.clash" ) } ) );
     if ( booking.notes ) parts.push( Dom.el( "p" , { class: "small mb-2" , text: booking.notes } ) );
     if ( person && person.notes ) parts.push( Dom.el( "p" , { class: "small text-body-secondary mb-2" , text: person.label + ": " + person.notes } ) );
+    if ( session && !Doc.shareCredential ) parts.push( Dom.el( "p" , { class: "small mb-2" , children: [ this.link( Ui.t( "days.open_session" ) , "sessions" , session.id ) ] } ) );
     parts.push( session ? this.timeline( doc , session , span.start ) : Ui.empty( Ui.t( "days.no_session_help" ) ) );
-    const card = Ui.section( title , parts , { actions: actions , extra: "status-" + booking.status } );
+    const card = Ui.section( title , parts , { actions: actions , extra: "status-" + booking.status , fold: "days.visit." + booking.id } );
     card.querySelector( ".card-header" ).style.borderLeft = "6px solid " + this.colorOf( doc , booking );
     return card;
   },
 
+  // A name that opens what it names on its own screen; plain text for a
+  // share link, whose viewer has no design screens to open.
+  link( text , screen , id , extra ) {
+    if ( Doc.shareCredential || !id ) return Dom.el( "span" , { class: extra || "" , text: text } );
+    return Dom.el( "a" , { class: extra || "" , text: text , attrs: { href: Nav.url( screen , id ) } } );
+  },
+
   // A session's steps at the clock times they fall on, each with what it
-  // plays and the scanner card it is acquired with.
+  // plays and the scanner card it is acquired with. Each name links to the
+  // run, trial type, session or scanner card it comes from.
   timeline( doc , session , start ) {
     const table = Dom.el( "table" , { class: "table table-sm align-top days-timeline mb-0" } );
     table.appendChild( Dom.el( "thead" , { children: [ Dom.el( "tr" , { children: [
@@ -530,14 +539,19 @@ const Days = {
       if ( item.auto ) what = Dom.el( "span" , { class: "fst-italic text-body-secondary" , text: Ui.t( "sessions.auto_break_row" ) } );
       else if ( item.kind === "run" ) {
         what = Dom.el( "div" );
-        what.appendChild( Dom.el( "div" , { class: "fw-semibold" , text: item.run ? item.run.name || Ui.t( "runs.unnamed" ) : Ui.t( "sessions.missing_run" ) } ) );
+        what.appendChild( item.run ? this.link( item.run.name || Ui.t( "runs.unnamed" ) , "runs" , item.run.id , "fw-semibold d-block" ) : Dom.el( "div" , { class: "fw-semibold" , text: Ui.t( "sessions.missing_run" ) } ) );
         if ( item.info ) {
-          const mix = Object.keys( item.info.counts ).map( ( id ) => ( Timing.trialTypeById( doc , id ) || {} ).name + " ×" + item.info.counts[ id ] ).join( " · " );
-          what.appendChild( Dom.el( "div" , { class: "small text-body-secondary" , text: Ui.t( "days.run_trials" ).replace( "{n}" , item.info.trials ).replace( "{blocks}" , item.run.blocks.length ) + ( mix ? " — " + mix : "" ) } ) );
+          const line = Dom.el( "div" , { class: "small text-body-secondary" , text: Ui.t( "days.run_trials" ).replace( "{n}" , item.info.trials ).replace( "{blocks}" , item.run.blocks.length ) } );
+          Object.keys( item.info.counts ).forEach( ( id , i ) => {
+            line.appendChild( document.createTextNode( i ? " · " : " — " ) );
+            line.appendChild( this.link( ( Timing.trialTypeById( doc , id ) || {} ).name || id , "trials" , id ) );
+            line.appendChild( document.createTextNode( " ×" + item.info.counts[ id ] ) );
+          } );
+          what.appendChild( line );
         }
         card = item.run && item.run.card;
       } else {
-        what = Dom.el( "span" , { text: item.step.name || Ui.t( "sessions.kind_" + item.kind ) } );
+        what = this.link( item.step.name || Ui.t( "sessions.kind_" + item.kind ) , "sessions" , session.id );
         card = item.step.card;
       }
       const length = item.seconds.max > item.seconds.min ? Timing.clock( item.seconds.mean ) + " (" + Timing.clock( item.seconds.min ) + "–" + Timing.clock( item.seconds.max ) + ")" : Timing.clock( item.seconds.mean );
@@ -548,7 +562,6 @@ const Days = {
         Dom.el( "td" , { class: "small text-nowrap" , text: length } ),
         Dom.el( "td" , { children: [ card ? this.cardHead( card ) : Dom.el( "span" , { class: "text-body-secondary" , text: "–" } ) ] } ),
       ] } ) );
-      if ( card ) body.appendChild( Dom.el( "tr" , { class: "days-card-row" , children: [ Dom.el( "td" , { attrs: { colspan: "5" } , children: [ this.cardView( card ) ] } ) ] } ) );
       clock += item.seconds.mean;
     } );
     body.appendChild( Dom.el( "tr" , { children: [
@@ -559,45 +572,19 @@ const Days = {
     return Dom.el( "div" , { class: "table-responsive" , children: [ table ] } );
   },
 
-  // A scanner card's headline numbers, beside the step that uses it.
+  // A scanner card's headline numbers, beside the step that uses it. The
+  // label opens the card in the library; one that has left the library says
+  // so on hover, the headline being all the design kept of it.
   cardHead( snapshot ) {
     const a = Scanners.acquisition( snapshot );
     const facts = [ a.sequence , a.tr_ms ? "TR " + a.tr_ms + " ms" : "" , a.te_ms ? "TE " + a.te_ms + " ms" : "" , a.voxel ? a.voxel + " mm" : "" , a.slices ? a.slices + " sl" : "" , a.mb ? "MB " + a.mb : "" , a.flip ? a.flip + "°" : "" ].filter( Boolean ).join( " · " );
+    const kept = Scanners.byId( snapshot.id );
+    const label = this.link( snapshot.label , "scanners" , kept ? kept.id : "" , "fw-semibold d-block" );
+    if ( !kept ) label.title = Ui.t( "days.card_gone" );
     return Dom.el( "div" , { children: [
-      Dom.el( "div" , { class: "fw-semibold" , text: snapshot.label } ),
+      label,
       Dom.el( "div" , { class: "small text-body-secondary" , text: facts } ),
     ] } );
-  },
-
-  // The whole card, read-only, on a full-width row under its step: every
-  // page as the library holds it now, or a note when it has left the library
-  // (the headline is then all the design kept of it).
-  cardView( snapshot ) {
-    const details = Dom.el( "details" , { class: "days-card" } );
-    details.appendChild( Dom.el( "summary" , { class: "small" , text: Ui.t( "days.card_full" ).replace( "{card}" , snapshot.label ) } ) );
-    const card = Scanners.byId( snapshot.id );
-    if ( !card ) {
-      details.appendChild( Dom.el( "p" , { class: "small text-body-secondary mb-0" , text: Ui.t( "days.card_gone" ) } ) );
-      return details;
-    }
-    const pages = Dom.el( "div" , { class: "days-card-pages" } );
-    card.pages.forEach( ( page ) => {
-      const list = Dom.el( "div" , { class: "param-list param-readonly" } );
-      page.rows.forEach( ( row ) => {
-        const line = Dom.el( "div" , { class: "param-row" , children: [
-          Dom.el( "div" , { class: "param-name small" , text: row.parameter } ),
-          Dom.el( "div" , { class: "small" , text: row.value } ),
-        ] } );
-        line.style.setProperty( "--indent" , String( row.indent || 0 ) );
-        list.appendChild( line );
-      } );
-      pages.appendChild( Dom.el( "div" , { children: [ Dom.el( "div" , { class: "small fw-semibold" , text: page.name } ) , list ] } ) );
-    } );
-    details.appendChild( pages );
-    if ( !Doc.shareCredential ) {
-      details.appendChild( Dom.el( "a" , { class: "small" , text: Ui.t( "days.open_card" ) , attrs: { href: Nav.url( "scanners" , card.id ) } } ) );
-    }
-    return details;
   },
 
   // -- booking a visit ----------------------------------------------------------

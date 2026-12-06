@@ -227,7 +227,7 @@ Days, right after Sessions, is the study on a calendar: which participant comes 
 
 - **Month** shows the study at a glance, one chip per visit, coloured by session. Drag a chip to another day to move it.
 - **Week** puts a week's visits on a time axis. Visits that overlap on the scanner are outlined in red.
-- **Day** expands every visit into its steps at clock times: setup, structurals, each run with its trials and blocks, automatic breaks. Each run or scan shows its scanner card; open it to read every page of the card. **Run** opens the run dialog with that participant and visit number filled in.
+- **Day** expands every visit into its steps at clock times: setup, structurals, each run with its trials and blocks, automatic breaks. Each run or scan shows its scanner card. The names link to where they live: the run, its trial types, the session, the scanner card. Each visit folds to its title line, like the editor sections. **Run** opens the run dialog with that participant and visit number filled in.
 - **Participants** lists everyone by their BIDS label (`sub-01`), how many visits they have booked against what the sessions add up to, and their next visit.
 
 ### Booking
