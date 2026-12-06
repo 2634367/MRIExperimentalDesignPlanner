@@ -328,7 +328,12 @@ details.ed-section:not([open]) > summary.ed-section-head { border-bottom: 0; }
 .session-folder-body .picker-chips { margin-bottom: 0; }
 .session-folder-body > .session-folder { background: transparent; }
 .session-folder-body > .session-folder + .picker-chips { margin-top: 0.5rem; }
-.session-folder-parent { width: auto; max-width: 12rem; }
+.folder-grip { cursor: grab; touch-action: none; color: var(--bs-secondary-color); }
+.picker-chip.folder-draggable { touch-action: none; cursor: grab; }
+.folder-drag-source { opacity: 0.4; }
+.session-folder.folder-drop-target { outline: 2px solid var(--bs-primary); outline-offset: -1px; background: var(--app-active); }
+.folder-drag-ghost { position: fixed; z-index: 2000; pointer-events: none; opacity: 0.9; box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.2); background: var(--app-surface); border-radius: 0.5rem; }
+body.folder-dragging, body.folder-dragging * { cursor: grabbing !important; user-select: none; }
 .picker-dropdown { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 1rem; }
 .picker-dropdown .form-select { flex: 0 1 28rem; min-width: 12rem; width: auto; }
 .picker-dropdown .swatch { width: 1rem; height: 1rem; }

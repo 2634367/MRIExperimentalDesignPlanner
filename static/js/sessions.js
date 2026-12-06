@@ -95,28 +95,100 @@ const Sessions = {
     for ( let f = byId.get( id ) ; f ; f = byId.get( f.parent ) ) Ui.setOpen( this.foldKey( f.id ) , true );
   },
 
-  // Folder choices for a select, in tree order, indented by depth; skip
-  // holds ids to leave out with everything inside them.
-  folderOptions( skip ) {
-    const out = [];
-    const walk = ( parent , depth ) => this.subfolders( parent ).forEach( ( f ) => {
-      if ( skip && skip.has( f.id ) ) return;
-      out.push( [ f.id , "   ".repeat( depth ) + ( f.name || Ui.t( "sessions.folder_unnamed" ) ) ] );
-      walk( f.id , depth + 1 );
+  // Drag and drop between folders. Pointer events rather than HTML drag
+  // and drop, so a finger works too. handle starts the drag once the
+  // pointer has moved a few pixels (so a plain click still clicks); a copy
+  // of ghost follows the pointer; the drop target is the innermost element
+  // under the pointer marked data-drop-folder ("" is no folder / the top
+  // level), if accepts( id ) allows it; drop( id ) does the move.
+  draggable( handle , ghost , accepts , drop ) {
+    if ( Doc.readOnly ) return;
+    handle.classList.add( "folder-draggable" );
+    handle.addEventListener( "pointerdown" , ( down ) => {
+      if ( down.button !== 0 || down.target.closest( "input, select, textarea" ) ) return;
+      let floating = null;
+      let target = null;
+      const mark = ( el ) => {
+        if ( target === el ) return;
+        if ( target ) target.classList.remove( "folder-drop-target" );
+        target = el;
+        if ( target ) target.classList.add( "folder-drop-target" );
+      };
+      const move = ( event ) => {
+        if ( !floating ) {
+          if ( Math.hypot( event.clientX - down.clientX , event.clientY - down.clientY ) < 5 ) return;
+          floating = ghost.cloneNode( true );
+          floating.classList.add( "folder-drag-ghost" );
+          floating.removeAttribute( "id" );
+          floating.style.width = ghost.getBoundingClientRect().width + "px";
+          document.body.appendChild( floating );
+          document.body.classList.add( "folder-dragging" );
+          ghost.classList.add( "folder-drag-source" );
+        }
+        floating.style.left = ( event.clientX + 12 ) + "px";
+        floating.style.top = ( event.clientY + 8 ) + "px";
+        const under = document.elementFromPoint( event.clientX , event.clientY );
+        const zone = under && under.closest( "[data-drop-folder]" );
+        mark( zone && accepts( zone.dataset.dropFolder ) ? zone : null );
+      };
+      const end = ( event ) => {
+        document.removeEventListener( "pointermove" , move );
+        document.removeEventListener( "pointerup" , end );
+        document.removeEventListener( "pointercancel" , end );
+        if ( !floating ) return;
+        floating.remove();
+        document.body.classList.remove( "folder-dragging" );
+        ghost.classList.remove( "folder-drag-source" );
+        // The click that follows a drag is not a pick.
+        const swallow = ( click ) => {
+          click.stopPropagation();
+          click.preventDefault();
+        };
+        window.addEventListener( "click" , swallow , { capture: true , once: true } );
+        setTimeout( () => window.removeEventListener( "click" , swallow , { capture: true } ) , 0 );
+        const zone = target;
+        mark( null );
+        if ( event.type === "pointerup" && zone ) drop( zone.dataset.dropFolder );
+      };
+      document.addEventListener( "pointermove" , move );
+      document.addEventListener( "pointerup" , end );
+      document.addEventListener( "pointercancel" , end );
     } );
-    walk( "" , 0 );
-    return out;
+  },
+
+  // Puts the session in the folder ("" for none).
+  moveSession( id , folder ) {
+    Doc.change( Ui.t( "undo.session_moved_folder" ) , ( d ) => {
+      const s = d.sessions.find( ( x ) => x.id === id );
+      if ( s ) s.folder = folder;
+    } );
+    if ( folder ) this.openPath( folder );
+    Designer.refresh();
+  },
+
+  // Puts the folder inside another ("" for the top level).
+  nestFolder( id , parent ) {
+    this.editFolder( id , Ui.t( "undo.folder_moved" ) , ( f ) => { f.parent = parent; } );
+    this.openPath( id );
+    Designer.refresh();
   },
 
   // Sessions as one wrapping row of chips; each chip carries its name for
   // the search box.
-  chips( sessions , add ) {
+  chips( sessions , add , draggable ) {
     const doc = Doc.doc;
     const row = Ui.picker( sessions.map( ( s ) => ( { id: s.id , name: s.name , meta: Timing.clock( Timing.session( doc , s ).seconds.mean ) } ) ) , this.selected , ( id ) => {
       this.selected = id;
       Designer.refresh();
     } , { unnamed: Ui.t( "sessions.unnamed" ) , chips: true , add: add } );
-    Array.from( row.querySelectorAll( ".picker-chip" ) ).forEach( ( chip , i ) => { chip.dataset.name = ( sessions[ i ].name || "" ).toLowerCase(); } );
+    Array.from( row.querySelectorAll( ".picker-chip" ) ).forEach( ( chip , i ) => {
+      const session = sessions[ i ];
+      chip.dataset.name = ( session.name || "" ).toLowerCase();
+      if ( draggable && !Doc.readOnly ) {
+        chip.title = Ui.t( "sessions.drag_session" );
+        this.draggable( chip , chip , ( to ) => to !== session.folder , ( to ) => this.moveSession( session.id , to ) );
+      }
+    } );
     return row;
   },
 
@@ -134,11 +206,10 @@ const Sessions = {
     const selected = this.current();
     if ( selected && selected.folder ) this.openPath( selected.folder );
     const top = this.subfolders( "" ).map( ( folder ) => this.folderBlock( folder ) );
+    // No folder is always there, as the place to drag things out of folders.
     const loose = doc.sessions.filter( ( s ) => !s.folder );
-    if ( loose.length ) {
-      if ( selected && !selected.folder ) Ui.setOpen( this.foldKey( "" ) , true );
-      top.push( this.folderBlock( null , loose ) );
-    }
+    if ( selected && !selected.folder ) Ui.setOpen( this.foldKey( "" ) , true );
+    top.push( this.folderBlock( null , loose ) );
     top.forEach( ( g ) => box.appendChild( g.block ) );
     box.appendChild( none );
     // Typing filters in place, without a repaint, so the box keeps focus. A
@@ -180,14 +251,15 @@ const Sessions = {
     const children = folder ? this.subfolders( folder.id ).map( ( f ) => this.folderBlock( f ) ) : [];
     const body = Dom.el( "div" , { class: "session-folder-body" } );
     children.forEach( ( g ) => body.appendChild( g.block ) );
-    const row = inside.length ? this.chips( inside , null ) : null;
+    const row = inside.length ? this.chips( inside , null , true ) : null;
     if ( row ) body.appendChild( row );
-    else if ( !children.length ) body.appendChild( Dom.el( "div" , { class: "small text-body-secondary" , text: Ui.t( "sessions.folder_empty" ) } ) );
+    else if ( !children.length ) body.appendChild( Dom.el( "div" , { class: "small text-body-secondary" , text: Ui.t( folder ? "sessions.folder_empty" : "sessions.no_folder_empty" ) } ) );
     const strip = Dom.el( "div" , { class: "session-folder-head" } );
     const editable = folder && !Doc.readOnly;
     const label = folder ? folder.name || Ui.t( "sessions.folder_unnamed" ) : Ui.t( "sessions.no_folder" );
     const toggle = Ui.folding( key , "" , [ body ] , strip );
     toggle.setAttribute( "aria-label" , label );
+    if ( editable ) strip.appendChild( Dom.el( "span" , { class: "folder-grip" , attrs: { title: Ui.t( "sessions.drag_folder" ) , "aria-hidden": "true" } , children: [ Dom.el( "i" , { class: "bi bi-grip-vertical" } ) ] } ) );
     strip.appendChild( toggle );
     strip.appendChild( Dom.el( "i" , { class: "bi bi-folder2" + ( folder ? "" : "-open" ) + " text-body-secondary" , attrs: { "aria-hidden": "true" } } ) );
     if ( !editable ) strip.appendChild( Dom.el( "span" , { class: "fw-semibold" , text: label } ) );
@@ -203,16 +275,6 @@ const Sessions = {
     if ( editable ) {
       const siblings = this.subfolders( folder.parent );
       const index = siblings.indexOf( folder );
-      // Where the folder sits: the top level, or any folder not inside it.
-      const where = Ui.select( folder.parent , [ [ "" , Ui.t( "sessions.top_level" ) ] ].concat( this.folderOptions( family ) ) , ( v ) => {
-        this.editFolder( folder.id , Ui.t( "undo.folder_moved" ) , ( f ) => { f.parent = v; } );
-        this.openPath( folder.id );
-        Designer.refresh();
-      } , { small: true , key: "sf." + folder.id + ".parent" } );
-      where.classList.add( "session-folder-parent" );
-      where.setAttribute( "aria-label" , Ui.t( "sessions.folder_parent" ) );
-      where.title = Ui.t( "sessions.folder_parent" );
-      strip.appendChild( where );
       strip.appendChild( Dom.el( "div" , { class: "row-actions flex-nowrap" , children: [
         Ui.icon( "plus-lg" , Ui.t( "sessions.add_here" ) , () => this.addSession( folder.id ) ),
         Ui.icon( "folder-plus" , Ui.t( "sessions.add_subfolder" ) , () => this.addFolder( null , folder.id ) ),
@@ -223,6 +285,11 @@ const Sessions = {
       ] } ) );
     }
     const block = Dom.el( "div" , { class: "session-folder" , children: [ strip , body ] } );
+    block.dataset.dropFolder = folder ? folder.id : "";
+    // Dragged by its grip onto another folder, or onto No folder for the top
+    // level; never into itself or a folder inside it.
+    const grip = strip.querySelector( ".folder-grip" );
+    if ( grip ) this.draggable( grip , strip , ( to ) => !family.has( to ) && to !== folder.parent , ( to ) => this.nestFolder( folder.id , to ) );
     return { block: block , body: body , toggle: toggle , key: key , name: label.toLowerCase() , children: children , chips: row ? Array.from( row.querySelectorAll( ".picker-chip" ) ) : [] };
   },
 
@@ -374,26 +441,12 @@ const Sessions = {
     return Dom.el( "div" , { children: [ toggle , holder ] } );
   },
 
-  // Which folder the session is in, the folders indented as they nest; the
-  // last choice makes a new one at the top level.
-  folderSelect( session ) {
-    const NEW = "__new";
-    const options = [ [ "" , Ui.t( "sessions.no_folder" ) ] ].concat( this.folderOptions() );
-    if ( !Doc.readOnly ) options.push( [ NEW , Ui.t( "sessions.new_folder_option" ) ] );
-    return Ui.select( session.folder , options , ( v ) => {
-      if ( v === NEW ) return this.addFolder( session.id );
-      this.edit( Ui.t( "undo.session_moved_folder" ) , ( s ) => { s.folder = v; } );
-      this.openPath( v );
-    } , { key: "ses.folder" } );
-  },
-
   editor( session ) {
     const doc = Doc.doc;
     const info = Timing.session( doc , session );
     const box = Dom.el( "div" );
     const about = [ Ui.row( [
       Ui.field( "sessions.name" , Ui.text( session.name , ( v ) => this.edit( Ui.t( "undo.session_renamed" ) , ( s ) => { s.name = v.trim(); } ) , { key: "ses.name" } ) , { col: "col-md-4" } ),
-      Ui.field( "sessions.folder" , this.folderSelect( session ) , { col: "col-md-3" } ),
       Ui.field( "sessions.count" , Ui.number( session.count , ( v ) => this.edit( Ui.t( "undo.session_changed" ) , ( s ) => { s.count = Math.max( 0 , Math.round( v ) ); } ) , { key: "ses.count" , min: 0 , step: 1 } ) , { col: "col-md-2" , help: Ui.t( "sessions.count_help" ) } ),
       Ui.field( "sessions.notes" , Ui.text( session.notes , ( v ) => this.edit( Ui.t( "undo.session_changed" ) , ( s ) => { s.notes = v; } ) , { key: "ses.notes" } ) , { col: "col-md" } ),
     ] ) ];

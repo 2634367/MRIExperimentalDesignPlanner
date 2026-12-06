@@ -186,9 +186,9 @@ Open **Sessions** and press **New session**. **Per participant** is how many of 
 
 ### Folders
 
-With many sessions, group them in folders. Press **New folder** and type its name in the strip. A session's **Folder** field puts it in a folder; pick **New folder…** there to make one and move the session into it at once.
+With many sessions, group them in folders. Press **New folder** and type its name in the strip. Drag a session onto a folder to put it there, or onto **No folder** to take it out.
 
-Folders nest to any depth. A folder's **New folder inside this one** button makes a folder within it, and the small menu on its strip moves it into another folder or back to the **Top level**. A folder lists the folders inside it first, then its own sessions, and its count includes the sessions in the folders inside it.
+Folders nest to any depth. A folder's **New folder inside this one** button makes a folder within it. Drag a folder by the grip at the left of its strip onto another folder to put it inside, or onto **No folder** to bring it back to the top level. A folder lists the folders inside it first, then its own sessions, and its count includes the sessions in the folders inside it.
 
 Each folder folds shut on its strip; which ones are open is remembered in this browser. The folder of the session you are editing is always open. The strip's buttons add a session or a folder to that folder, move the folder up or down among the folders beside it, duplicate it with copies of all its folders and sessions, or delete it. Deleting a folder keeps what it held: its sessions and folders move up one level, to the folder it sat in or, at the top, out of folders.
 
