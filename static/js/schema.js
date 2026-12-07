@@ -22,6 +22,9 @@
 //                  blocks[{ mix[{ trial_type, count }], repeat, order, rest_after }] }
 //   sessions[]   { count, auto_break_minutes, steps[{ kind: run|scan|break, run, name, minutes, card, repeat }],
 //                  estimate{ minutes, outline[{ kind, name, minutes, card_label }] } (derived, see Days.estimate) }
+//   order[]      session ids, one per visit, in the order each participant does them (static/js/order.js).
+//                While it holds anything, a session's count is how often it appears here, and
+//                Auto-fill books in this order; empty, the counts are the sessions' own.
 //   calendar     { timezone, location, participant_title, participant_note,
 //                  participants[{ id, label, notes }],
 //                  bookings[{ id, date, start, minutes (0: the session's estimate), participant, session,
@@ -473,6 +476,15 @@ const Schema = {
       }
     } );
     out.sessions.forEach( ( s ) => { if ( !folderIds.has( s.folder ) ) s.folder = ""; } );
+    // The visit order keeps only sessions that still exist; while it holds
+    // anything, it is what the counts are.
+    const sessionIds = new Set( out.sessions.map( ( s ) => s.id ) );
+    out.order = arr( doc.order ).filter( ( s ) => typeof s === "string" && sessionIds.has( s ) );
+    if ( out.order.length ) {
+      const times = {};
+      out.order.forEach( ( s ) => { times[ s ] = ( times[ s ] || 0 ) + 1; } );
+      out.sessions.forEach( ( s ) => { s.count = times[ s.id ] || 0; } );
+    }
     // A figure keeps only trial types that still exist, each once.
     const typeIds = new Set( out.trial_types.map( ( tt ) => tt.id ) );
     out.figures = arr( doc.figures ).map( ( fig ) => ( {

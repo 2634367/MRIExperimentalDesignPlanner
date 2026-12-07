@@ -30,6 +30,7 @@ nav:
   trials: "Trial types"
   runs: "Runs"
   sessions: "Sessions"
+  order: "Order"
   days: "Days"
   settings: "Scanner & display"
   hrf: "HRF model"
@@ -256,6 +257,9 @@ undo:
   session_renamed: "session renamed"
   session_changed: "session changed"
   session_deleted: "session deleted"
+  order_built: "visit order built"
+  order_changed: "visit order changed"
+  order_cleared: "visit order cleared"
   session_moved_folder: "session moved to another folder"
   folder_added: "folder added"
   folder_renamed: "folder renamed"
@@ -1612,6 +1616,7 @@ sessions:
   name: "Name"
   count: "Per participant"
   count_help: "How many of this session each participant does."
+  count_from_order: "Set by the Order screen: how many times this session appears there."
   notes: "Notes"
   stat_length: "Length"
   stat_runs: "Runs"
@@ -1664,11 +1669,44 @@ sessions:
   no_matches: "No session or folder matches."
 
 # The run dialog (static/js/launch.js) behind every Play button.
+# The Order screen (static/js/order.js): every visit a participant makes, in
+# the order they make it. Auto-fill books from it, and while it holds anything
+# each session's count is how many times it appears here.
+order:
+  heading: "Order"
+  description: "Every visit each participant makes, one row per visit, in the order they come. Drag a row (or type its new visit number) to move it. While this list has visits, each session's count is how many times it appears here, and Auto-fill on Days books them in this order."
+  empty: "No order yet. Without one, Auto-fill books each session its count times in a row, in the order of the Sessions screen."
+  build: "Build from counts"
+  build_help: "Lists every session its count times, in the order of the Sessions screen. Then move the visits into the order you want."
+  rebuild: "Rebuild from counts"
+  rebuild_confirm: "Replace the {n} visits in this order with each session its count times, in the Sessions order?"
+  clear: "Clear order"
+  clear_confirm: "Clear the order? The sessions keep their current counts, and Auto-fill goes back to booking each session its count times in a row."
+  summary: "{n} visits · {hours} h in the room per participant"
+  filter: "Highlight"
+  filter_all: "All sessions"
+  filter_visits: "{name}: visits {visits}"
+  col_visit: "Visit"
+  col_session: "Session"
+  col_length: "Length"
+  col_starts: "Hours before"
+  minutes: "{n} min"
+  hours: "{n} h"
+  drag: "Drag to move this visit"
+  move_to: "Move to visit number"
+  up: "Move up"
+  down: "Move down"
+  duplicate: "Insert a copy after this visit"
+  remove: "Remove this visit"
+  add: "Add visit"
+  add_session: "Session to add"
+  no_sessions: "Add a session on the Sessions screen first."
+
 # The Days screen (static/js/days.js): when each participant comes, and what
 # each visit holds.
 days:
   heading: "Days"
-  description: "Plan the study day by day: who comes when, for which session. Open a day to see every visit as its steps at clock times, down to the scanner card. Auto-fill drafts the whole study from the budget and session counts; move anything by dragging it to another day."
+  description: "Plan the study day by day: who comes when, for which session. Open a day to see every visit as its steps at clock times, down to the scanner card. Auto-fill drafts the whole study from the budget and the Order screen (or, with no order, the session counts); move anything by dragging it to another day."
   view_month: "Month"
   view_week: "Week"
   view_day: "Day"

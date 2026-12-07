@@ -9097,7 +9097,7 @@
     },
     "/api/experiments/{experiment_id}/action": {
       "post": {
-        "description": "One small edit, without sending the whole document. action is <thing>.<verb>: things are list, item, trial, phase, run, block, session, step, folder (a session folder; a session's folder field holds its id, \"\" for none, and a folder's parent field the id of the folder it sits in, \"\" for the top level); verbs are add (fields; returns the new id), update (id, fields; only those fields change), delete (id; refused while something uses it) and move (id, position from 0). An item needs list, a phase trial, a block run, a step session: each the parent's id. Also settings.update (section: scanner, display, keys, budget, limits, hrf, jitter, fixation or meta; fields) and experiment.update (fields: name, notes). A new thing needs only the fields you care about; the rest get their defaults.",
+        "description": "One small edit, without sending the whole document. action is <thing>.<verb>: things are list, item, trial, phase, run, block, session, step, folder (a session folder; a session's folder field holds its id, \"\" for none, and a folder's parent field the id of the folder it sits in, \"\" for the top level); verbs are add (fields; returns the new id), update (id, fields; only those fields change), delete (id; refused while something uses it) and move (id, position from 0). An item needs list, a phase trial, a block run, a step session: each the parent's id. Also settings.update (section: scanner, display, keys, budget, limits, hrf, jitter, fixation or meta; fields) and experiment.update (fields: name, notes). A new thing needs only the fields you care about; the rest get their defaults. order.set (fields: ids, a list of session ids, one per visit in the order each participant does them) replaces the visit order that Auto-fill books from; while it is not empty each session's count is how often it appears there, and an empty list hands the counts back to the sessions.",
         "operationId": "post_api_experiments_experiment_id_action",
         "parameters": [
           {
@@ -9156,7 +9156,8 @@
                       "folder.delete",
                       "folder.move",
                       "settings.update",
-                      "experiment.update"
+                      "experiment.update",
+                      "order.set"
                     ],
                     "type": "string"
                   },

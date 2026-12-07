@@ -447,7 +447,9 @@ const Sessions = {
     const box = Dom.el( "div" );
     const about = [ Ui.row( [
       Ui.field( "sessions.name" , Ui.text( session.name , ( v ) => this.edit( Ui.t( "undo.session_renamed" ) , ( s ) => { s.name = v.trim(); } ) , { key: "ses.name" } ) , { col: "col-md-4" } ),
-      Ui.field( "sessions.count" , Ui.number( session.count , ( v ) => this.edit( Ui.t( "undo.session_changed" ) , ( s ) => { s.count = Math.max( 0 , Math.round( v ) ); } ) , { key: "ses.count" , min: 0 , step: 1 } ) , { col: "col-md-2" , help: Ui.t( "sessions.count_help" ) } ),
+      // While the Order screen has visits, the count is how often this
+      // session appears there, so it is shown but not typed.
+      Ui.field( "sessions.count" , Ui.number( session.count , ( v ) => this.edit( Ui.t( "undo.session_changed" ) , ( s ) => { s.count = Math.max( 0 , Math.round( v ) ); } ) , { key: "ses.count" , min: 0 , step: 1 , disabled: Doc.doc.order.length > 0 } ) , { col: "col-md-2" , help: Ui.t( Doc.doc.order.length ? "sessions.count_from_order" : "sessions.count_help" ) } ),
       Ui.field( "sessions.notes" , Ui.text( session.notes , ( v ) => this.edit( Ui.t( "undo.session_changed" ) , ( s ) => { s.notes = v; } ) , { key: "ses.notes" } ) , { col: "col-md" } ),
     ] ) ];
     about.push( Ui.row( [

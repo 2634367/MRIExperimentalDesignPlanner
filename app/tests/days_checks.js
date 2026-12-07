@@ -59,6 +59,36 @@ const replaced = json( `( function () {
 check( "replace keeps done visits and rebooks the rest" , replaced.kept && replaced.added === 5 && replaced.total === 6 );
 check( "auto-fill needs a first day" , json( "( function () { var d = base(); d.calendar.autofill.start_date = ''; return Days.autofill( d , {} ).error; } )()" ) === "days.autofill_no_start" );
 
+// The visit order: counts follow it, and auto-fill books in it.
+run( `var ordered = function () {
+  var doc = base();
+  var extra = Schema.session( "Second" , doc.runs[ 0 ].id );
+  doc.sessions.push( extra );
+  var a = doc.sessions[ 0 ].id , b = extra.id;
+  doc.order = [ a , b , a , b , b , "ses_gone" ];
+  doc.budget.participants = 1;
+  return Days.estimate( Schema.normalise( doc ) );
+};` );
+check( "the order drops sessions that do not exist" , json( "ordered().order.length" ) === 5 );
+check( "counts follow the order" , json( "ordered().sessions.map( function ( s ) { return s.count; } )" ).join() === "2,3" );
+check( "an empty order leaves the counts alone" , json( "( function () { var d = ordered(); d.order = []; d.sessions[ 0 ].count = 4; return Schema.normalise( d ).sessions[ 0 ].count; } )()" ) === 4 );
+check( "planned visits are the order's length" , json( "Days.planned( ordered() )" ) === 5 );
+const inOrder = json( `( function () {
+  var d = ordered();
+  var r = Days.autofill( d , {} );
+  var names = {};
+  d.sessions.forEach( function ( s , i ) { names[ s.id ] = i; } );
+  return r.bookings.slice().sort( function ( x , y ) { return ( x.date + x.start ).localeCompare( y.date + y.start ); } ).map( function ( b ) { return names[ b.session ]; } ).join();
+} )()` );
+check( "auto-fill books visits in the order" , inOrder === "0,1,0,1,1" );
+check( "without an order auto-fill books each session its count times in a row" , json( `( function () {
+  var d = ordered(); d.order = []; d = Schema.normalise( d );
+  var r = Days.autofill( d , {} );
+  var names = {};
+  d.sessions.forEach( function ( s , i ) { names[ s.id ] = i; } );
+  return r.bookings.slice().sort( function ( x , y ) { return ( x.date + x.start ).localeCompare( y.date + y.start ); } ).map( function ( b ) { return names[ b.session ]; } ).join();
+} )()` ) === "0,0,1,1,1" );
+
 // Clashes and visit numbers.
 run( `var two = base();
 two.calendar.participants = [ Schema.participant( "sub-01" ) , Schema.participant( "sub-02" ) ];

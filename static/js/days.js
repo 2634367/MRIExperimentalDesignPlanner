@@ -12,7 +12,8 @@
 //   participants   who is booked, how far along they are, and their feeds
 //
 // Auto-fill drafts bookings from the budget (participants, sessions per week)
-// and the session counts. It is a plain first-free-slot fill, not a solver:
+// and the visit order (doc.order, the Order screen), or the session counts
+// when there is no order. It is a plain first-free-slot fill, not a solver:
 // the result is a starting point to move about by hand.
 //
 // Dates are "YYYY-MM-DD" and times "HH:MM" in calendar.timezone, worked on as
@@ -160,6 +161,15 @@ const Days = {
 
   // -- auto-fill --------------------------------------------------------------
 
+  // The sessions each participant does, visit by visit: the Order screen's
+  // list, or with none each session its count times, in the Sessions order.
+  sequence( doc ) {
+    const byId = new Map( doc.sessions.map( ( s ) => [ s.id , s ] ) );
+    const order = ( doc.order || [] ).map( ( id ) => byId.get( id ) ).filter( Boolean );
+    if ( order.length ) return order;
+    return [].concat( ...doc.sessions.map( ( s ) => Array( s.count ).fill( s ) ) );
+  },
+
   // Labels for the participants the budget asks for, made only for those
   // missing: sub-01, sub-02 ... (three digits from a hundred on).
   fillParticipants( doc ) {
@@ -197,7 +207,7 @@ const Days = {
     };
     keep.forEach( take );
     const cap = doc.budget.sessions_per_week;
-    const sequence = [].concat( ...doc.sessions.map( ( s ) => Array( s.count ).fill( s ) ) );
+    const sequence = this.sequence( doc );
     const added = [];
     let unplaced = 0;
     let last = "";

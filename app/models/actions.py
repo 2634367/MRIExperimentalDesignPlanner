@@ -18,6 +18,13 @@ and settings.update { section, fields } for scanner, display, keys, budget,
 limits, hrf, jitter, fixation and meta, and experiment.update { fields } for
 name and notes.
 
+order.set { fields: { ids } } replaces doc.order, the sequence of visits each
+participant makes: one session id per visit, a session as many times as it
+is done. While the order holds anything, each session's count is the number
+of times it appears there, so the order and the counts never disagree; an
+empty list hands the counts back to the sessions. A session still in the
+order cannot be deleted.
+
 The server still does not interpret a design: fields go in as given, and a new
 thing needs only what you care about, because static/js/schema.js fills in
 everything else the next time the document is opened. Each action is one save,
@@ -51,7 +58,7 @@ THINGS: dict[str, tuple[str, str | None, str]] = {
     "step": ("steps", "session", "st"),
     "folder": ("session_folders", None, "sf"),
 }
-ACTIONS = tuple(f"{thing}.{verb}" for thing in THINGS for verb in VERBS) + ("settings.update", "experiment.update")
+ACTIONS = tuple(f"{thing}.{verb}" for thing in THINGS for verb in VERBS) + ("settings.update", "experiment.update", "order.set")
 
 
 class BadActionError(ValueError):
@@ -94,6 +101,8 @@ def _uses(doc: dict[str, Any], thing: str, wanted: object) -> list[str]:
     if thing == "run":
         return [session.get("name") or session.get("id", "") for session in doc.get("sessions", [])
                 if any(step.get("run") == wanted for step in session.get("steps", []))]
+    if thing == "session":
+        return ["the visit order"] if wanted in doc.get("order", []) else []
     if thing == "folder":
         return [row.get("name") or row.get("id", "")
                 for row in [*doc.get("sessions", []), *doc.get("session_folders", [])]
@@ -119,6 +128,9 @@ def apply(doc: dict[str, Any], action: object, args: dict[str, Any]) -> dict[str
             raise BadActionError(f"an experiment has no field {unknown[0]}")
         doc.update(fields)
         return {}
+    if thing == "order":
+        set_order(doc, _fields(args).get("ids"))
+        return {}
     rows = _rows(doc, thing, args)
     if verb == "add":
         row = dict(_fields(args), id=f"{THINGS[thing][2]}_{encryption.url_token(6)}")
@@ -139,6 +151,21 @@ def apply(doc: dict[str, Any], action: object, args: dict[str, Any]) -> dict[str
         rows.remove(row)
         rows.insert(position, row)
     return {}
+
+
+def set_order(doc: dict[str, Any], ids: object) -> None:
+    """Replace the visit order, and make every session's count agree with it."""
+    if not isinstance(ids, list) or not all(isinstance(wanted, str) for wanted in ids):
+        raise BadActionError("fields.ids must be a list of session ids")
+    sessions = [row for row in doc.get("sessions", []) if isinstance(row, dict)]
+    known = {row.get("id") for row in sessions}
+    unknown = [wanted for wanted in ids if wanted not in known]
+    if unknown:
+        raise BadActionError(f"no such session: {unknown[0]}")
+    doc["order"] = list(ids)
+    if ids:
+        for row in sessions:
+            row["count"] = ids.count(row.get("id"))
 
 
 def run_action(store: Store, experiment_id: str, user_id: int, action: object, args: dict[str, Any],

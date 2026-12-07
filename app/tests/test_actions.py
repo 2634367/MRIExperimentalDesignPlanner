@@ -51,6 +51,34 @@ class ActionsTest(unittest.TestCase):
         self.act("run.update", id=run, fields={"name": "S"})
         self.assertEqual(self.doc()["runs"][0], {"name": "S", "notes": "n", "id": run})
 
+    def test_order_set_replaces_the_order_and_the_counts_follow(self) -> None:
+        a = self.act("session.add", fields={"name": "A", "count": 7})["id"]
+        b = self.act("session.add", fields={"name": "B", "count": 7})["id"]
+        self.act("order.set", fields={"ids": [a, b, b]})
+        doc = self.doc()
+        self.assertEqual(doc["order"], [a, b, b])
+        self.assertEqual([s["count"] for s in doc["sessions"]], [1, 2])
+        self.act("order.set", fields={"ids": []})
+        self.assertEqual(self.doc()["order"], [])
+        self.assertEqual([s["count"] for s in self.doc()["sessions"]], [1, 2])
+
+    def test_order_set_refuses_what_is_not_a_session(self) -> None:
+        a = self.act("session.add", fields={"name": "A"})["id"]
+        with self.assertRaisesRegex(BadActionError, "no such session"):
+            self.act("order.set", fields={"ids": [a, "ses_nope"]})
+        with self.assertRaisesRegex(BadActionError, "list of session ids"):
+            self.act("order.set", fields={"ids": a})
+        self.assertNotIn("order", self.doc())
+
+    def test_a_session_in_the_order_cannot_be_deleted(self) -> None:
+        a = self.act("session.add", fields={"name": "A"})["id"]
+        self.act("order.set", fields={"ids": [a]})
+        with self.assertRaisesRegex(BadActionError, "visit order"):
+            self.act("session.delete", id=a)
+        self.act("order.set", fields={"ids": []})
+        self.act("session.delete", id=a)
+        self.assertEqual(self.doc()["sessions"], [])
+
     def test_move_reorders(self) -> None:
         first = self.act("run.add", fields={"name": "A"})["id"]
         self.act("run.add", fields={"name": "B"})

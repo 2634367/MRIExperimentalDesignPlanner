@@ -221,9 +221,25 @@ A break, automatic or typed in, belongs to the run before it. When a session pla
 
 **Play / run the session…** plays every run in order, drawn together, so **Not within a session** holds across all of them.
 
+## Order
+
+Order, between Sessions and Days, lists every visit a participant makes, one row per visit, in the order they come. Use it when visits differ by what rotates in: a session is a fixed list of steps, so "a localizer every 5th visit" needs its own session, and the counts alone cannot say which visit is which.
+
+**Build from counts** starts the list: each session its count times, in the Sessions order. Then put the visits where they belong:
+
+- drag a row by its grip;
+- type a new number in **Visit**;
+- or use **Move up** and **Move down**.
+
+Each row can also be switched to another session, copied just below, or removed. **Add visit** puts one at the end. **Highlight** picks one session, dims the others, and lists the visits it falls on.
+
+While the list has visits, it decides the counts: each session's **Per participant** is how many times it appears here, and the Sessions screen shows it without letting you type it. Overview's hours follow. **Auto-fill** on Days books the visits in this order. **Clear order** empties the list; the sessions keep the counts they had, and Auto-fill goes back to booking each session its count times in a row.
+
+Scripts can set the whole list with the `order.set` action (`fields: {ids: [...]}`, one session id per visit).
+
 ## Days
 
-Days, right after Sessions, is the study on a calendar: which participant comes on which day, at what time, for which session. A booking is one participant doing one session; a day is just the bookings that share its date, plus an optional note (who booked the scanner, QA).
+Days, right after Order, is the study on a calendar: which participant comes on which day, at what time, for which session. A booking is one participant doing one session; a day is just the bookings that share its date, plus an optional note (who booked the scanner, QA).
 
 - **Month** shows the study at a glance, one chip per visit, coloured by session. Drag a chip to another day to move it.
 - **Week** puts a week's visits on a time axis. Visits that overlap on the scanner are outlined in red.
@@ -234,7 +250,7 @@ Days, right after Sessions, is the study on a calendar: which participant comes 
 
 **Book a visit** takes a date, start time, participant and session. Its length comes from the session unless you type minutes, and its visit number (the `ses-` label) counts from that participant's visits in date order unless you type one. A visit can be planned, done or cancelled; a cancelled one stays on the calendar but takes no scanner time.
 
-**Auto-fill** drafts the whole study from the budget on Overview (participants, sessions per week) and each session's count. Pick the first day, the scanning days, start times, the days between one participant's visits and how many visits a day at most. It books each participant's visits in session order in the first free slot, and shows what it would do before it does it. It is a plain fill, not an optimiser: move anything afterwards by hand. With "Replace planned visits" it starts again from scratch, keeping only visits marked done or cancelled; without it, it only books what is still missing.
+**Auto-fill** drafts the whole study from the budget on Overview (participants, sessions per week) and the Order screen's list, or with no order, each session's count. Pick the first day, the scanning days, start times, the days between one participant's visits and how many visits a day at most. It books each participant's visits in that order (with no order, each session its count times in a row, in session order) in the first free slot, and shows what it would do before it does it. It is a plain fill, not an optimiser: move anything afterwards by hand. With "Replace planned visits" it starts again from scratch, keeping only visits marked done or cancelled; without it, it only books what is still missing.
 
 ### Calendars
 

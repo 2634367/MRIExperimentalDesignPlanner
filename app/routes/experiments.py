@@ -51,7 +51,9 @@ ACTION_GUIDE = (
     "and move (id, position from 0). An item needs list, a phase trial, a block run, a step session: each the parent's "
     "id. Also settings.update (section: scanner, display, keys, budget, limits, hrf, jitter, fixation or meta; fields) "
     "and experiment.update (fields: name, notes). A new thing needs only the fields you care about; the rest get their "
-    "defaults."
+    "defaults. order.set (fields: ids, a list of session ids, one per visit in the order each participant does them) "
+    "replaces the visit order that Auto-fill books from; while it is not empty each session's count is how often it "
+    "appears there, and an empty list hands the counts back to the sessions."
 )
 
 ExperimentID = Annotated[str, PATH, Meta(description="The experiment's id, from GET /api/experiments (list_experiments over MCP).")]
