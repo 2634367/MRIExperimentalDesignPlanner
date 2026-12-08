@@ -83,6 +83,7 @@
                    sits under Experiments otherwise. -->
               <div class="sidebar-section">
                 <h4 class="sidebar-subheading" data-i18n="nav.design_heading"></h4>
+                <a class="nav-link" href="/outline" data-nav="outline"><i class="bi bi-diagram-3" aria-hidden="true"></i><span data-i18n="nav.outline"></span></a>
                 <a class="nav-link" href="/trials" data-nav="trials"><i class="bi bi-bar-chart-steps" aria-hidden="true"></i><span data-i18n="nav.trials"></span></a>
                 <a class="nav-link" href="/runs" data-nav="runs"><i class="bi bi-collection-play" aria-hidden="true"></i><span data-i18n="nav.runs"></span></a>
                 <a class="nav-link" href="/sessions" data-nav="sessions"><i class="bi bi-calendar3" aria-hidden="true"></i><span data-i18n="nav.sessions"></span></a>
@@ -320,6 +321,12 @@
           <div class="card-body">
             <h2 class="h4 card-title" data-i18n="sessions.heading"></h2>
             <div id="screen-sessions"></div>
+          </div>
+        </section>
+        <section class="card view view-designer view-sections" data-view="outline" hidden>
+          <div class="card-body">
+            <h2 class="h4 card-title" data-i18n="outline.heading"></h2>
+            <div id="screen-outline"></div>
           </div>
         </section>
         <section class="card view view-designer view-sections" data-view="order" hidden>
@@ -1512,11 +1519,13 @@
   <script src="/js/legacy.js"></script>
   <script src="/js/experiments.js"></script>
   <script src="/js/overview.js"></script>
+  <script src="/js/foldertree.js"></script>
   <script src="/js/prompts.js"></script>
   <script src="/js/trials.js"></script>
   <script src="/js/runs.js"></script>
   <script src="/js/sessions.js"></script>
   <script src="/js/order.js"></script>
+  <script src="/js/outline.js"></script>
   <script src="/js/days.js"></script>
   <script src="/js/hrfview.js"></script>
   <script src="/js/report.js"></script>

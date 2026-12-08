@@ -3,8 +3,7 @@
   events.jsonl                 append-only, one line per thing that happened
                                (every run, every launch), never rewritten:
                                pulses, presses and segments as they occur
-  <start time>/                one folder per start of the runner, so running
-                               a run again never overwrites the last attempt
+  sub-<X>/[ses-<NN>/]func/     one folder per participant (and session)
     <name>_events.tsv          BIDS events for this run: onset and duration in
                                seconds from t0 (the trigger the run started
                                on), one row per segment shown, plus an
@@ -19,6 +18,10 @@
                                "aborted": true from the moment the run starts
                                until it is saved, so a crash cannot pass for a
                                finished run
+  sourcedata/<start time>/     only made when needed: a run already on disk
+    earlier/sub-<X>/...        from an earlier start is moved here before it
+                               is written again, so running a run again never
+                               overwrites the last attempt
 
 <name> is a BIDS name, sub-X_ses-01_task-Y_run-02, or with acq-pilot for a
 shortened run.
@@ -95,45 +98,93 @@ class Log:
         self.root.mkdir(parents=True, exist_ok=True)
         self.events = self.root / "events.jsonl"
         self.context = {}
-        self.dir = self._new_folder()
+        self.stamp = None
+        self._claimed = set()
 
-    def _new_folder(self):
-        stamp = time.strftime("%Y%m%dT%H%M%S")
-        folder, again = self.root / stamp, 1
-        while folder.exists():
-            again += 1
-            folder = self.root / f"{stamp}-{again}"
-        folder.mkdir()
-        return folder
+    def source_dir(self):
+        """This start's folder, sourcedata/<start time>, made the first time
+        something is written there."""
+        if self.stamp is None:
+            stamp = time.strftime("%Y%m%dT%H%M%S")
+            folder, again = self.root / "sourcedata" / stamp, 1
+            while folder.exists():
+                again += 1
+                folder = self.root / "sourcedata" / f"{stamp}-{again}"
+            folder.mkdir(parents=True)
+            self.stamp = folder
+        return self.stamp
 
     def log(self, event, **fields):
         line = {"at": now_iso(), "event": event, **self.context, **fields}
         with self.events.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(line) + "\n")
 
+    def _session(self, plan):
+        visit = plan.get("visit")
+        if isinstance(visit, int) and not isinstance(visit, bool) and visit > 0:
+            return f"ses-{visit:02d}"
+        return next((field for field in plan["run"]["label"].split("_") if field.startswith("ses-")), None)
+
     def name_for(self, plan, participant):
         who = bids_label(participant or plan.get("participant"), "anon")
         task = bids_label(plan["experiment"]["name"], "task")
         label = plan["run"]["label"]
         fields = label.split("_")
-        session = next((field for field in fields if field.startswith("ses-")), None)
+        session = self._session(plan)
         run = next((field for field in fields if field.startswith("run-")), None)
         acquisition = ("pilot" if plan.get("pilot_blocks") else "") + ("" if run else bids_label(label, ""))
         parts = [f"sub-{who}", session, f"task-{task}", f"acq-{acquisition}" if acquisition else None, run]
         return "_".join(part for part in parts if part)
 
+    def func_dir(self, name):
+        """sub-X/[ses-NN/]func under --out, from the BIDS name."""
+        fields = name.split("_")
+        folder = self.root / fields[0]
+        if len(fields) > 1 and fields[1].startswith("ses-"):
+            folder = folder / fields[1]
+        return folder / "func"
+
     def earlier_results(self, name):
-        """This run's events from an earlier start of the runner."""
-        return sorted(path for path in self.root.rglob(f"{name}_events.tsv") if path.parent != self.dir)
+        """This run's events from before this start of the runner: in the
+        BIDS layout, or in the flat per-start folders of older versions.
+        Attempts this runner has set aside under sourcedata/ do not count."""
+        mine = self.func_dir(name) / f"{name}_events.tsv"
+        return sorted(
+            path for path in self.root.rglob(f"{name}_events.tsv")
+            if "sourcedata" not in path.relative_to(self.root).parts and not (path == mine and name in self._claimed)
+        )
+
+    def _path(self, name, suffix, claim=True):
+        path = self.func_dir(name) / f"{name}{suffix}"
+        if claim and name not in self._claimed:
+            self._claimed.add(name)
+            self._set_aside(name)
+        return path
+
+    def _set_aside(self, name):
+        """A run name already on disk from an earlier start is moved to
+        sourcedata/<start>/earlier/ before this start writes it, so running
+        again never overwrites the last attempt."""
+        folder = self.func_dir(name)
+        for old in sorted(folder.glob(f"{name}*")) if folder.is_dir() else []:
+            if old.name in (f"{name}.json", f"{name}_events.tsv", f"{name}_events.json"):
+                target = self.source_dir() / "earlier" / folder.relative_to(self.root)
+                target.mkdir(parents=True, exist_ok=True)
+                old.replace(target / old.name)
+
+    def _write_path(self, name, suffix):
+        path = self._path(name, suffix)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
 
     def write_run(self, name, record):
-        path = self.dir / f"{name}.json"
+        path = self._write_path(name, ".json")
         path.write_text(json.dumps(record, indent=1), encoding="utf-8")
         return path
 
     def open_events(self, name, segments=()):
         columns = TSV_COLUMNS + [c for c in item_columns(segments) if c not in TSV_COLUMNS]
-        return EventsFile(self.dir / f"{name}_events.tsv", columns)
+        return EventsFile(self._write_path(name, "_events.tsv"), columns)
 
     def write_sidecar(self, name, segments, record):
         meanings = dict(COLUMN_MEANINGS)
@@ -141,6 +192,6 @@ class Log:
             meanings.setdefault(column, {"Description": f"The drawn item's {column[len('item_'):]} column"})
         sidecar = dict(meanings, StimulusPresentation={"SoftwareName": "PsychoPy", "SoftwareVersion": record.get("psychopy")},
                        Aborted=record["aborted"])
-        path = self.dir / f"{name}_events.json"
+        path = self._write_path(name, "_events.json")
         path.write_text(json.dumps(sidecar, indent=1), encoding="utf-8")
         return path

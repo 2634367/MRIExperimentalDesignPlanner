@@ -8,6 +8,8 @@
 const Sessions = {
   name: "sessions",
   selected: null,
+  // The step group being edited instead of a session, if any.
+  group: null,
 
   current() {
     const all = Doc.doc.sessions;
@@ -17,6 +19,19 @@ const Sessions = {
 
   focus( id ) {
     this.selected = id;
+    this.group = null;
+  },
+
+  currentGroup() {
+    return this.group ? Doc.doc.step_groups.find( ( g ) => g.id === this.group ) || null : null;
+  },
+
+  editGroup( label , fn , options ) {
+    const id = this.group;
+    Doc.change( label , ( d ) => {
+      const group = d.step_groups.find( ( g ) => g.id === id );
+      if ( group ) fn( group , d );
+    } , options );
   },
 
   // What the address names an item by (Nav.url): its name.
@@ -32,16 +47,211 @@ const Sessions = {
     } , options );
   },
 
+  // The sessions' folder tree (static/js/foldertree.js).
+  folders() {
+    if ( !this.tree ) {
+      this.tree = FolderTree.make( {
+        library: "sessions",
+        selected: () => this.selected,
+        pick: ( id ) => {
+          this.selected = id;
+          this.group = null;
+          Designer.refresh();
+        },
+        chip: ( s ) => ( { id: s.id , name: s.name , meta: Timing.clock( Timing.session( Doc.doc , s ).seconds.mean ) } ),
+        add: ( folder ) => this.addSession( folder ),
+        copy: ( s , folder ) => this.copySession( s , folder ),
+      } );
+    }
+    return this.tree;
+  },
+
   render( root ) {
-    const doc = Doc.doc;
     root.replaceChildren();
     root.appendChild( Ui.muted( Ui.t( "sessions.description" ) ) );
     const session = this.current();
-    // A new session goes in the folder of the one picked, or the one given.
-    const add = Ui.button( Ui.t( "sessions.new" ) , "plus-lg" , () => this.addSession( session ? session.folder : "" ) , { variant: "btn-outline-primary" , small: true , editOnly: true } );
-    const folder = Ui.button( Ui.t( "sessions.new_folder" ) , "folder-plus" , () => this.addFolder() , { small: true , editOnly: true } );
-    root.appendChild( doc.session_folders.length ? this.folders( add , folder ) : this.chips( doc.sessions , Dom.el( "span" , { class: "d-inline-flex gap-2" , children: [ add , folder ] } ) ) );
-    root.appendChild( session ? this.editor( session ) : Ui.empty( Ui.t( "sessions.none" ) ) );
+    const tree = this.folders();
+    // While a step group is open, no session chip is picked.
+    const group = this.currentGroup();
+    if ( !group ) this.group = null;
+    root.appendChild( tree.render( ( add ) => tree.chips( Doc.doc.sessions , add ) , Ui.t( "sessions.new" ) ) );
+    root.appendChild( this.groupsBar( group ) );
+    if ( group ) root.appendChild( this.groupEditor( group ) );
+    else root.appendChild( session ? this.editor( session ) : Ui.empty( Ui.t( "sessions.none" ) ) );
+  },
+
+  // Step groups: steps several sessions share, kept once. A row of chips
+  // under the sessions; picking one edits it in place of a session.
+  groupsBar( group ) {
+    const doc = Doc.doc;
+    const bar = Dom.el( "div" , { class: "step-groups-bar" } );
+    bar.appendChild( Dom.el( "span" , { class: "small text-body-secondary fw-semibold" , text: Ui.t( "sessions.groups" ) , attrs: { title: Ui.t( "sessions.groups_help" ) } } ) );
+    const add = Ui.button( Ui.t( "sessions.new_group" ) , "plus-lg" , () => this.addGroup() , { small: true , editOnly: true } );
+    const chips = Ui.picker( doc.step_groups.map( ( g ) => ( { id: g.id , name: g.name , meta: Timing.clock( Timing.groupSeconds( doc , g.id ) ) } ) ) , group ? group.id : null , ( id ) => {
+      this.group = id;
+      Designer.refresh();
+    } , { unnamed: Ui.t( "sessions.unnamed_group" ) , chips: true , add: add } );
+    bar.appendChild( chips );
+    return bar;
+  },
+
+  addGroup( steps ) {
+    const fresh = Schema.stepGroup( Doc.nextName( "step_groups" , "sessions.group_default_name" ) );
+    if ( steps ) fresh.steps = steps;
+    Doc.change( Ui.t( "undo.group_added" ) , ( d ) => d.step_groups.push( fresh ) );
+    this.group = fresh.id;
+    Designer.refresh();
+  },
+
+  // A step group's own editor: its name, where it is used, and its steps,
+  // in the same table a session's steps use.
+  groupEditor( group ) {
+    const doc = Doc.doc;
+    const usedBy = Validate.usages( doc , "step_group" , group.id );
+    const box = Dom.el( "div" );
+    const about = [ Ui.row( [
+      Ui.field( "sessions.group_name" , Ui.text( group.name , ( v ) => this.editGroup( Ui.t( "undo.group_changed" ) , ( g ) => { g.name = v.trim(); } ) , { key: "sg.name" } ) , { col: "col-md-4" } ),
+      Ui.field( "sessions.notes" , Ui.text( group.notes , ( v ) => this.editGroup( Ui.t( "undo.group_changed" ) , ( g ) => { g.notes = v; } ) , { key: "sg.notes" } ) , { col: "col-md" } ),
+    ] ) ];
+    about.push( Ui.muted( usedBy.length ? Ui.t( "sessions.group_used_by" ) + " " + usedBy.join( ", " ) : Ui.t( "sessions.group_unused" ) , "mt-2" ) );
+    box.appendChild( Ui.section( Ui.t( "sessions.section_group" ) , about , { fold: "sessions.group" } ) );
+    box.appendChild( Ui.section( Ui.t( "sessions.steps" ) , this.stepsList( group , ( label , fn ) => this.editGroup( label , fn ) , true ) , { fold: "sessions.groupsteps" } ) );
+    const footer = Dom.el( "div" , { class: "row-actions mt-3" } );
+    footer.appendChild( Ui.button( Ui.t( "ui.duplicate" ) , "files" , () => {
+      const copy = JSON.parse( JSON.stringify( group ) );
+      copy.id = Schema.uid( "sg" );
+      copy.name = ( group.name || Ui.t( "sessions.unnamed_group" ) ) + " " + Ui.t( "ui.copy_suffix" );
+      copy.steps.forEach( ( st ) => { st.id = Schema.uid( "st" ); } );
+      Doc.change( Ui.t( "undo.group_added" ) , ( d ) => d.step_groups.push( copy ) );
+      this.group = copy.id;
+      Designer.refresh();
+    } , { editOnly: true } ) );
+    footer.appendChild( Ui.button( Ui.t( "sessions.group_unpack" ) , "box-arrow-up" , () => this.unpackGroup( group ) , { editOnly: true , disabled: !usedBy.length , title: Ui.t( "sessions.group_unpack_title" ) } ) );
+    footer.appendChild( Ui.button( Ui.t( "ui.delete" ) , "trash" , () => {
+      if ( usedBy.length ) {
+        Dom.toast( Ui.t( "sessions.group_still_used" ) + " " + usedBy.join( ", " ) , "error" );
+        return;
+      }
+      Doc.change( Ui.t( "undo.group_deleted" ) , ( d ) => { d.step_groups = d.step_groups.filter( ( g ) => g.id !== group.id ); } , { toast: true } );
+      this.group = null;
+    } , { variant: "btn-outline-danger" , editOnly: true } ) );
+    box.appendChild( footer );
+    return box;
+  },
+
+  // Writes the group's steps back into every session that uses it (new
+  // ids), so the group can go; each session plays just as it did.
+  unpackGroup( group ) {
+    Doc.change( Ui.t( "undo.group_unpacked" ) , ( d ) => {
+      const g = d.step_groups.find( ( x ) => x.id === group.id );
+      if ( !g ) return;
+      d.sessions.forEach( ( s ) => {
+        for ( let i = s.steps.length - 1; i >= 0; i -= 1 ) {
+          const step = s.steps[ i ];
+          if ( step.kind !== "group" || step.group !== g.id ) continue;
+          const copies = [];
+          for ( let r = 0; r < ( step.repeat || 1 ); r += 1 ) {
+            g.steps.forEach( ( inner ) => copies.push( Object.assign( JSON.parse( JSON.stringify( inner ) ) , { id: Schema.uid( "st" ) , enabled: inner.enabled !== false && step.enabled !== false } ) ) );
+          }
+          s.steps.splice( i , 1 , ...copies );
+        }
+      } );
+    } , { toast: true } );
+  },
+
+  // What makes two steps the same, for finding a group's steps in other
+  // sessions.
+  stepKey( step ) {
+    return JSON.stringify( [ step.kind , step.run , step.group , step.name , step.minutes , step.card ? step.card.id : "" , step.enabled !== false , step.repeat , Boolean( step.pinned ) ] );
+  },
+
+  // Where the same steps stand, one after another, in a list of steps: the
+  // index of the first, or -1.
+  findRun( steps , wanted ) {
+    const keys = steps.map( ( st ) => this.stepKey( st ) );
+    const want = wanted.map( ( st ) => this.stepKey( st ) );
+    for ( let i = 0; i + want.length <= keys.length; i += 1 ) {
+      if ( want.every( ( k , j ) => keys[ i + j ] === k ) ) return i;
+    }
+    return -1;
+  },
+
+  // Steps from..to of this session become a new step group, and the session
+  // uses the group in their place; so can every other session that has the
+  // same steps one after another. Plays exactly as before, one undo step.
+  async groupFromSteps( session ) {
+    const plain = session.steps.filter( ( st ) => st.kind !== "group" );
+    if ( !plain.length ) return;
+    const label = ( st , i ) => ( i + 1 ) + ". " + Ui.t( "sessions.kind_" + st.kind ) + ( st.kind === "run" ? " " + ( ( Doc.doc.runs.find( ( r ) => r.id === st.run ) || {} ).name || "" ) : st.name ? " " + st.name : "" );
+    const options = session.steps.map( ( st , i ) => [ String( i ) , label( st , i ) ] );
+    let from = String( session.steps.findIndex( ( st ) => st.kind !== "group" ) );
+    let to = from;
+    for ( let i = Number( from ); i < session.steps.length && session.steps[ i ].kind !== "run" && session.steps[ i ].kind !== "group"; i += 1 ) to = String( i );
+    const name = Dom.el( "input" , { class: "form-control" , attrs: { type: "text" , value: Ui.t( "sessions.group_default_setup" ) } } );
+    const selectFrom = Dom.el( "select" , { class: "form-select" } );
+    const selectTo = Dom.el( "select" , { class: "form-select" } );
+    options.forEach( ( [ v , text ] ) => {
+      selectFrom.appendChild( Dom.el( "option" , { text: text , attrs: { value: v } } ) );
+      selectTo.appendChild( Dom.el( "option" , { text: text , attrs: { value: v } } ) );
+    } );
+    selectFrom.value = from;
+    selectTo.value = to;
+    const others = Dom.el( "input" , { class: "form-check-input" , attrs: { type: "checkbox" , id: "sg-others" } } );
+    others.checked = true;
+    const othersLabel = Dom.el( "label" , { class: "form-check-label" , attrs: { for: "sg-others" } } );
+    const note = Dom.el( "div" , { class: "small text-body-secondary mt-2" } );
+    const picked = () => {
+      const a = Math.min( Number( selectFrom.value ) , Number( selectTo.value ) );
+      const b = Math.max( Number( selectFrom.value ) , Number( selectTo.value ) );
+      return session.steps.slice( a , b + 1 );
+    };
+    const matches = () => {
+      const steps = picked();
+      return Doc.doc.sessions.filter( ( s ) => s.id !== session.id && this.findRun( s.steps , steps ) >= 0 );
+    };
+    const update = () => {
+      const steps = picked();
+      const found = matches();
+      othersLabel.textContent = Ui.t( "sessions.group_also" ).replace( "{n}" , found.length );
+      others.disabled = !found.length;
+      note.textContent = steps.some( ( st ) => st.kind === "group" ) ? Ui.t( "sessions.group_no_groups" ) : ( found.length ? found.map( ( s ) => s.name || Ui.t( "sessions.unnamed" ) ).join( ", " ) : "" );
+    };
+    selectFrom.addEventListener( "change" , update );
+    selectTo.addEventListener( "change" , update );
+    update();
+    const body = Dom.el( "div" , { children: [
+      Ui.muted( Ui.t( "sessions.group_from_intro" ) , "mb-3" ),
+      Dom.el( "label" , { class: "form-label" , text: Ui.t( "sessions.group_name" ) } ), name,
+      Dom.el( "div" , { class: "row g-2 mt-1" , children: [
+        Dom.el( "div" , { class: "col-sm-6" , children: [ Dom.el( "label" , { class: "form-label" , text: Ui.t( "sessions.group_first" ) } ) , selectFrom ] } ),
+        Dom.el( "div" , { class: "col-sm-6" , children: [ Dom.el( "label" , { class: "form-label" , text: Ui.t( "sessions.group_last" ) } ) , selectTo ] } ),
+      ] } ),
+      Dom.el( "div" , { class: "form-check mt-3" , children: [ others , othersLabel ] } ),
+      note,
+    ] } );
+    const ok = await Ui.dialog( {
+      title: Ui.t( "sessions.group_from_title" ),
+      body: body,
+      buttons: [
+        { text: Ui.t( "ui.cancel" ) , value: false },
+        { text: Ui.t( "sessions.group_from_ok" ) , icon: "collection" , variant: "btn-primary" , value: true },
+      ],
+    } );
+    const steps = picked();
+    if ( !ok || !steps.length || steps.some( ( st ) => st.kind === "group" ) ) return;
+    const targets = new Set( [ session.id ].concat( others.checked ? matches().map( ( s ) => s.id ) : [] ) );
+    const group = Schema.stepGroup( name.value.trim() || Ui.t( "sessions.group_default_setup" ) );
+    group.steps = steps.map( ( st ) => Object.assign( JSON.parse( JSON.stringify( st ) ) , { id: Schema.uid( "st" ) } ) );
+    Doc.change( Ui.t( "undo.group_added" ) , ( d ) => {
+      d.step_groups.push( group );
+      d.sessions.forEach( ( s ) => {
+        if ( !targets.has( s.id ) ) return;
+        const at = this.findRun( s.steps , steps );
+        if ( at < 0 ) return;
+        s.steps.splice( at , steps.length , Object.assign( Schema.step( "group" ) , { group: group.id } ) );
+      } );
+    } );
+    Designer.refresh();
   },
 
   addSession( folder ) {
@@ -49,306 +259,9 @@ const Sessions = {
     const fresh = Schema.session( Doc.nextName( "sessions" , "sessions.default_name" ) , doc.runs.length ? doc.runs[ 0 ].id : "" );
     fresh.folder = folder || "";
     Doc.change( Ui.t( "undo.session_added" ) , ( d ) => d.sessions.push( fresh ) );
-    this.openPath( fresh.folder );
+    this.folders().openPath( fresh.folder );
     this.selected = fresh.id;
     Designer.refresh();
-  },
-
-  // A new folder, open, with its name ready to type over, inside parent if
-  // given. If session is given, it goes in the folder in the same step.
-  addFolder( session , parent ) {
-    const fresh = Schema.sessionFolder( Doc.nextName( "session_folders" , "sessions.folder_default_name" ) , parent );
-    Doc.change( Ui.t( "undo.folder_added" ) , ( d ) => {
-      d.session_folders.push( fresh );
-      const s = session && d.sessions.find( ( x ) => x.id === session );
-      if ( s ) s.folder = fresh.id;
-    } );
-    this.openPath( fresh.id );
-    Designer.refresh();
-    const input = document.querySelector( "[data-key=\"sf." + fresh.id + ".name\"]" );
-    if ( input ) {
-      input.focus();
-      input.select();
-    }
-  },
-
-  // Whether a folder is open is this browser's choice, per design.
-  foldKey( folderId ) {
-    return "sessions.folder." + Doc.id + "." + folderId;
-  },
-
-  // The folders directly inside parent ("" for the top level), in order.
-  subfolders( parent , doc ) {
-    return ( doc || Doc.doc ).session_folders.filter( ( f ) => f.parent === ( parent || "" ) );
-  },
-
-  // The folder's id and those of every folder inside it, at any depth.
-  family( id , doc ) {
-    const out = [ id ];
-    for ( let i = 0 ; i < out.length ; i += 1 ) this.subfolders( out[ i ] , doc ).forEach( ( f ) => out.push( f.id ) );
-    return out;
-  },
-
-  // Opens the folder and every folder it sits in, so it can be seen.
-  openPath( id ) {
-    const byId = new Map( Doc.doc.session_folders.map( ( f ) => [ f.id , f ] ) );
-    for ( let f = byId.get( id ) ; f ; f = byId.get( f.parent ) ) Ui.setOpen( this.foldKey( f.id ) , true );
-  },
-
-  // Drag and drop between folders. Pointer events rather than HTML drag
-  // and drop, so a finger works too. handle starts the drag once the
-  // pointer has moved a few pixels (so a plain click still clicks); a copy
-  // of ghost follows the pointer; the drop target is the innermost element
-  // under the pointer marked data-drop-folder ("" is no folder / the top
-  // level), if accepts( id ) allows it; drop( id ) does the move.
-  draggable( handle , ghost , accepts , drop ) {
-    if ( Doc.readOnly ) return;
-    handle.classList.add( "folder-draggable" );
-    handle.addEventListener( "pointerdown" , ( down ) => {
-      if ( down.button !== 0 || down.target.closest( "input, select, textarea" ) ) return;
-      let floating = null;
-      let target = null;
-      const mark = ( el ) => {
-        if ( target === el ) return;
-        if ( target ) target.classList.remove( "folder-drop-target" );
-        target = el;
-        if ( target ) target.classList.add( "folder-drop-target" );
-      };
-      const move = ( event ) => {
-        if ( !floating ) {
-          if ( Math.hypot( event.clientX - down.clientX , event.clientY - down.clientY ) < 5 ) return;
-          floating = ghost.cloneNode( true );
-          floating.classList.add( "folder-drag-ghost" );
-          floating.removeAttribute( "id" );
-          floating.style.width = ghost.getBoundingClientRect().width + "px";
-          document.body.appendChild( floating );
-          document.body.classList.add( "folder-dragging" );
-          ghost.classList.add( "folder-drag-source" );
-        }
-        floating.style.left = ( event.clientX + 12 ) + "px";
-        floating.style.top = ( event.clientY + 8 ) + "px";
-        const under = document.elementFromPoint( event.clientX , event.clientY );
-        const zone = under && under.closest( "[data-drop-folder]" );
-        mark( zone && accepts( zone.dataset.dropFolder ) ? zone : null );
-      };
-      const end = ( event ) => {
-        document.removeEventListener( "pointermove" , move );
-        document.removeEventListener( "pointerup" , end );
-        document.removeEventListener( "pointercancel" , end );
-        if ( !floating ) return;
-        floating.remove();
-        document.body.classList.remove( "folder-dragging" );
-        ghost.classList.remove( "folder-drag-source" );
-        // The click that follows a drag is not a pick.
-        const swallow = ( click ) => {
-          click.stopPropagation();
-          click.preventDefault();
-        };
-        window.addEventListener( "click" , swallow , { capture: true , once: true } );
-        setTimeout( () => window.removeEventListener( "click" , swallow , { capture: true } ) , 0 );
-        const zone = target;
-        mark( null );
-        if ( event.type === "pointerup" && zone ) drop( zone.dataset.dropFolder );
-      };
-      document.addEventListener( "pointermove" , move );
-      document.addEventListener( "pointerup" , end );
-      document.addEventListener( "pointercancel" , end );
-    } );
-  },
-
-  // Puts the session in the folder ("" for none).
-  moveSession( id , folder ) {
-    Doc.change( Ui.t( "undo.session_moved_folder" ) , ( d ) => {
-      const s = d.sessions.find( ( x ) => x.id === id );
-      if ( s ) s.folder = folder;
-    } );
-    if ( folder ) this.openPath( folder );
-    Designer.refresh();
-  },
-
-  // Puts the folder inside another ("" for the top level).
-  nestFolder( id , parent ) {
-    this.editFolder( id , Ui.t( "undo.folder_moved" ) , ( f ) => { f.parent = parent; } );
-    this.openPath( id );
-    Designer.refresh();
-  },
-
-  // Sessions as one wrapping row of chips; each chip carries its name for
-  // the search box.
-  chips( sessions , add , draggable ) {
-    const doc = Doc.doc;
-    const row = Ui.picker( sessions.map( ( s ) => ( { id: s.id , name: s.name , meta: Timing.clock( Timing.session( doc , s ).seconds.mean ) } ) ) , this.selected , ( id ) => {
-      this.selected = id;
-      Designer.refresh();
-    } , { unnamed: Ui.t( "sessions.unnamed" ) , chips: true , add: add } );
-    Array.from( row.querySelectorAll( ".picker-chip" ) ).forEach( ( chip , i ) => {
-      const session = sessions[ i ];
-      chip.dataset.name = ( session.name || "" ).toLowerCase();
-      if ( draggable && !Doc.readOnly ) {
-        chip.title = Ui.t( "sessions.drag_session" );
-        this.draggable( chip , chip , ( to ) => to !== session.folder , ( to ) => this.moveSession( session.id , to ) );
-      }
-    } );
-    return row;
-  },
-
-  // The sessions grouped by folder: a search box and the add buttons, then
-  // the folder tree (each folder holding its own folders, then its
-  // sessions), then those in no folder. The groups are only for the eye:
-  // doc.sessions keeps its order.
-  folders( add , newFolder ) {
-    const doc = Doc.doc;
-    const box = Dom.el( "div" , { class: "session-folders" } );
-    const search = Dom.el( "input" , { class: "form-control form-control-sm session-search" , attrs: { type: "search" , placeholder: Ui.t( "sessions.search_placeholder" ) , "aria-label": Ui.t( "sessions.search_placeholder" ) } } );
-    search.value = this.query || "";
-    const none = Dom.el( "div" , { class: "small text-body-secondary mb-2" , text: Ui.t( "sessions.no_matches" ) } );
-    box.appendChild( Dom.el( "div" , { class: "session-folders-bar" , children: [ search , add , newFolder ] } ) );
-    const selected = this.current();
-    if ( selected && selected.folder ) this.openPath( selected.folder );
-    const top = this.subfolders( "" ).map( ( folder ) => this.folderBlock( folder ) );
-    // No folder is always there, as the place to drag things out of folders.
-    const loose = doc.sessions.filter( ( s ) => !s.folder );
-    if ( selected && !selected.folder ) Ui.setOpen( this.foldKey( "" ) , true );
-    top.push( this.folderBlock( null , loose ) );
-    top.forEach( ( g ) => box.appendChild( g.block ) );
-    box.appendChild( none );
-    // Typing filters in place, without a repaint, so the box keeps focus. A
-    // folder shows while its name, one of its sessions or one of the
-    // folders inside it matches, and shows open while there is something
-    // typed; a folder whose name matches shows all it holds.
-    const show = ( g , q , all ) => {
-      const every = all || ( Boolean( q ) && g.name.includes( q ) );
-      let shown = 0;
-      g.chips.forEach( ( chip ) => {
-        chip.hidden = Boolean( q ) && !every && !chip.dataset.name.includes( q );
-        if ( !chip.hidden ) shown += 1;
-      } );
-      g.children.forEach( ( child ) => { if ( show( child , q , every ) ) shown += 1; } );
-      g.block.hidden = Boolean( q ) && !shown && !every;
-      g.body.hidden = q ? false : !Ui.isOpen( g.key );
-      g.toggle.setAttribute( "aria-expanded" , String( !g.body.hidden ) );
-      return !g.block.hidden;
-    };
-    const filter = () => {
-      const q = search.value.trim().toLowerCase();
-      this.query = search.value;
-      let any = false;
-      top.forEach( ( g ) => { if ( show( g , q , false ) ) any = true; } );
-      none.hidden = !q || any;
-    };
-    search.addEventListener( "input" , filter );
-    filter();
-    return box;
-  },
-
-  // One folder (or, with folder null, the given sessions in none): a strip
-  // with its name, how many sessions it holds (inside its folders too) and
-  // its buttons, over the folders inside it and then its own chips.
-  folderBlock( folder , loose ) {
-    const doc = Doc.doc;
-    const key = this.foldKey( folder ? folder.id : "" );
-    const inside = folder ? doc.sessions.filter( ( s ) => s.folder === folder.id ) : loose;
-    const children = folder ? this.subfolders( folder.id ).map( ( f ) => this.folderBlock( f ) ) : [];
-    const body = Dom.el( "div" , { class: "session-folder-body" } );
-    children.forEach( ( g ) => body.appendChild( g.block ) );
-    const row = inside.length ? this.chips( inside , null , true ) : null;
-    if ( row ) body.appendChild( row );
-    else if ( !children.length ) body.appendChild( Dom.el( "div" , { class: "small text-body-secondary" , text: Ui.t( folder ? "sessions.folder_empty" : "sessions.no_folder_empty" ) } ) );
-    const strip = Dom.el( "div" , { class: "session-folder-head" } );
-    const editable = folder && !Doc.readOnly;
-    const label = folder ? folder.name || Ui.t( "sessions.folder_unnamed" ) : Ui.t( "sessions.no_folder" );
-    const toggle = Ui.folding( key , "" , [ body ] , strip );
-    toggle.setAttribute( "aria-label" , label );
-    if ( editable ) strip.appendChild( Dom.el( "span" , { class: "folder-grip" , attrs: { title: Ui.t( "sessions.drag_folder" ) , "aria-hidden": "true" } , children: [ Dom.el( "i" , { class: "bi bi-grip-vertical" } ) ] } ) );
-    strip.appendChild( toggle );
-    strip.appendChild( Dom.el( "i" , { class: "bi bi-folder2" + ( folder ? "" : "-open" ) + " text-body-secondary" , attrs: { "aria-hidden": "true" } } ) );
-    if ( !editable ) strip.appendChild( Dom.el( "span" , { class: "fw-semibold" , text: label } ) );
-    if ( editable ) {
-      const name = Ui.text( folder.name , ( v ) => this.editFolder( folder.id , Ui.t( "undo.folder_renamed" ) , ( f ) => { f.name = v.trim(); } ) , { key: "sf." + folder.id + ".name" , placeholder: Ui.t( "sessions.folder_unnamed" ) } );
-      name.classList.add( "form-control-sm" , "session-folder-name" );
-      name.setAttribute( "aria-label" , Ui.t( "sessions.folder_name" ) );
-      strip.appendChild( name );
-    }
-    const family = folder ? new Set( this.family( folder.id ) ) : null;
-    const total = folder ? doc.sessions.filter( ( s ) => family.has( s.folder ) ).length : inside.length;
-    strip.appendChild( Dom.el( "span" , { class: "small text-body-secondary me-auto" , text: Ui.t( "sessions.folder_count" ).replace( "{n}" , total ) } ) );
-    if ( editable ) {
-      const siblings = this.subfolders( folder.parent );
-      const index = siblings.indexOf( folder );
-      strip.appendChild( Dom.el( "div" , { class: "row-actions flex-nowrap" , children: [
-        Ui.icon( "plus-lg" , Ui.t( "sessions.add_here" ) , () => this.addSession( folder.id ) ),
-        Ui.icon( "folder-plus" , Ui.t( "sessions.add_subfolder" ) , () => this.addFolder( null , folder.id ) ),
-        Ui.icon( "arrow-up" , Ui.t( "ui.move_up" ) , () => this.moveFolder( folder.id , -1 ) , { disabled: index === 0 } ),
-        Ui.icon( "arrow-down" , Ui.t( "ui.move_down" ) , () => this.moveFolder( folder.id , 1 ) , { disabled: index === siblings.length - 1 } ),
-        Ui.icon( "files" , Ui.t( "sessions.duplicate_folder" ) , () => this.duplicateFolder( folder.id ) ),
-        Ui.icon( "trash" , Ui.t( "sessions.delete_folder" ) , () => this.deleteFolder( folder.id ) , { variant: "btn-outline-danger" } ),
-      ] } ) );
-    }
-    const block = Dom.el( "div" , { class: "session-folder" , children: [ strip , body ] } );
-    block.dataset.dropFolder = folder ? folder.id : "";
-    // Dragged by its grip onto another folder, or onto No folder for the top
-    // level; never into itself or a folder inside it.
-    const grip = strip.querySelector( ".folder-grip" );
-    if ( grip ) this.draggable( grip , strip , ( to ) => !family.has( to ) && to !== folder.parent , ( to ) => this.nestFolder( folder.id , to ) );
-    return { block: block , body: body , toggle: toggle , key: key , name: label.toLowerCase() , children: children , chips: row ? Array.from( row.querySelectorAll( ".picker-chip" ) ) : [] };
-  },
-
-  editFolder( id , label , fn , options ) {
-    Doc.change( label , ( d ) => {
-      const folder = d.session_folders.find( ( f ) => f.id === id );
-      if ( folder ) fn( folder , d );
-    } , options );
-  },
-
-  // Up or down past the next folder in the same place: the two swap places
-  // in doc.session_folders.
-  moveFolder( id , delta ) {
-    this.editFolder( id , Ui.t( "undo.folder_moved" ) , ( f , d ) => {
-      const siblings = this.subfolders( f.parent , d );
-      const other = siblings[ siblings.indexOf( f ) + delta ];
-      if ( !other ) return;
-      const a = d.session_folders.indexOf( f );
-      const b = d.session_folders.indexOf( other );
-      d.session_folders[ a ] = other;
-      d.session_folders[ b ] = f;
-    } );
-  },
-
-  // A copy of the folder, just after it, holding a copy of each folder and
-  // session inside it (new ids, so nothing is shared); the copied sessions
-  // go at the end of the sessions, so no session already there changes its
-  // place.
-  duplicateFolder( id ) {
-    const suffix = " " + Ui.t( "ui.copy_suffix" );
-    let top = null;
-    this.editFolder( id , Ui.t( "undo.folder_added" ) , ( f , d ) => {
-      const ids = new Map();
-      const copies = this.family( f.id , d ).map( ( fid ) => {
-        const source = d.session_folders.find( ( x ) => x.id === fid );
-        const copy = fid === f.id
-          ? Schema.sessionFolder( ( f.name || Ui.t( "sessions.folder_unnamed" ) ) + suffix , f.parent )
-          : Schema.sessionFolder( source.name , ids.get( source.parent ) );
-        ids.set( fid , copy.id );
-        return copy;
-      } );
-      d.session_folders.splice( d.session_folders.indexOf( f ) + 1 , 0 , ...copies );
-      d.sessions.filter( ( s ) => ids.has( s.folder ) ).forEach( ( s ) => d.sessions.push( this.copySession( s , ids.get( s.folder ) ) ) );
-      top = ids.get( f.id );
-    } );
-    if ( top ) this.openPath( top );
-    Designer.refresh();
-  },
-
-  // Deleting a folder keeps what it holds: its sessions and the folders
-  // inside it move up to the folder it sat in (or out of folders).
-  deleteFolder( id ) {
-    Doc.change( Ui.t( "undo.folder_deleted" ) , ( d ) => {
-      const gone = d.session_folders.find( ( f ) => f.id === id );
-      if ( !gone ) return;
-      d.session_folders = d.session_folders.filter( ( f ) => f.id !== id );
-      d.session_folders.forEach( ( f ) => { if ( f.parent === id ) f.parent = gone.parent; } );
-      d.sessions.forEach( ( s ) => { if ( s.folder === id ) s.folder = gone.parent; } );
-    } , { toast: true } );
   },
 
   copySession( session , folder ) {
@@ -384,7 +297,7 @@ const Sessions = {
   // A handle to drag a step to another place. Pointer events rather than
   // HTML drag and drop, so a finger works too; the arrows do the same from
   // the keyboard.
-  grip( row , list , session , step ) {
+  grip( row , list , edit , step ) {
     const grip = Dom.el( "span" , { class: "step-grip" , attrs: { title: Ui.t( "sessions.drag" ) , "aria-hidden": "true" } , children: [ Dom.el( "i" , { class: "bi bi-grip-vertical" } ) ] } );
     grip.addEventListener( "pointerdown" , ( down ) => {
       down.preventDefault();
@@ -409,7 +322,7 @@ const Sessions = {
         row.classList.remove( "step-dragging" );
         const to = before > from ? before - 1 : before;
         if ( event.type === "pointerup" && to !== from ) {
-          this.edit( Ui.t( "undo.step_moved" ) , ( s ) => {
+          edit( Ui.t( "undo.step_moved" ) , ( s ) => {
             const target = s.steps.find( ( x ) => x.id === step.id );
             s.steps.splice( s.steps.indexOf( target ) , 1 );
             s.steps.splice( to , 0 , target );
@@ -439,6 +352,144 @@ const Sessions = {
     const toggle = Dom.el( "div" , { class: "form-check mb-2 small" , children: [ input , Dom.el( "label" , { class: "form-check-label" , text: Ui.t( "figures.show_key" ) , attrs: { for: input.id } } ) ] } );
     draw();
     return Dom.el( "div" , { children: [ toggle , holder ] } );
+  },
+
+  // The steps of a session or (inGroup) a step group as a table: one row
+  // per step with its start time, kind, what it is, minutes, repeats and
+  // length, then buttons to add steps. edit( label , fn( holder , doc ) )
+  // changes the holder.
+  stepsList( holder , edit , inGroup ) {
+    const doc = Doc.doc;
+    const kinds = Schema.STEP_KINDS.filter( ( k ) => !inGroup || k !== "group" );
+    // One grid row per step: grip | start | kind | what | minutes | times |
+    // length + actions.
+    // In a narrow editor the minutes and actions drop to a second line
+    // instead of squeezing the name to nothing (see .step-row).
+    const list = Dom.el( "div" , { class: "step-list" } );
+    list.appendChild( Dom.el( "div" , { class: "step-row step-head small text-body-secondary" , children: [
+      Dom.el( "span" , { class: "step-start" , text: Ui.t( "sessions.col_start" ) } ),
+      Dom.el( "span" , { class: "step-kind" , text: Ui.t( "sessions.col_kind" ) } ),
+      Dom.el( "span" , { class: "step-what" , text: Ui.t( "sessions.col_what" ) } ),
+      Dom.el( "span" , { class: "step-min" , text: Ui.t( "sessions.col_minutes" ) } ),
+      Dom.el( "span" , { class: "step-rep" , text: Ui.t( "sessions.col_repeat" ) } ),
+      Dom.el( "span" , { class: "step-tail" , text: Ui.t( "sessions.col_length" ) } ),
+    ] } ) );
+    let clock = 0;
+    const autoBreak = ( inGroup ? 0 : holder.auto_break_minutes ) * 60;
+    let previous = null;
+    holder.steps.forEach( ( step , index ) => {
+      const key = "st." + step.id;
+      const on = step.enabled !== false;
+      if ( on && autoBreak > 0 && step.kind === "run" && previous && previous.kind === "run" ) {
+        list.appendChild( Dom.el( "div" , { class: "step-row step-auto small text-body-secondary" , children: [
+          Dom.el( "span" , { class: "step-start" , text: Timing.clock( clock ) } ),
+          Dom.el( "span" , { class: "step-kind" , text: Ui.t( "sessions.kind_break" ) } ),
+          Dom.el( "span" , { class: "step-what fst-italic" , text: Ui.t( "sessions.auto_break_row" ) } ),
+          Dom.el( "span" , { class: "step-min" } ),
+          Dom.el( "span" , { class: "step-rep" } ),
+          Dom.el( "div" , { class: "step-tail" , children: [ Dom.el( "span" , { class: "step-length small" , text: Timing.clock( autoBreak ) } ) ] } ),
+        ] } ) );
+        clock += autoBreak;
+      }
+      const editStep = ( label , fn ) => edit( label , ( s ) => {
+        const target = s.steps.find( ( x ) => x.id === step.id );
+        if ( target ) fn( target , s );
+      } );
+      let seconds = step.minutes * 60;
+      const kind = Ui.select( step.kind , kinds.map( ( k ) => [ k , Ui.t( "sessions.kind_" + k ) ] ) , ( v ) => editStep( Ui.t( "undo.step_changed" ) , ( st ) => {
+        st.kind = v;
+        if ( v === "run" && !st.run && Doc.doc.runs.length ) st.run = Doc.doc.runs[ 0 ].id;
+        if ( v === "group" && !st.group && Doc.doc.step_groups.length ) st.group = Doc.doc.step_groups[ 0 ].id;
+      } ) , { key: key + ".kind" } );
+      kind.setAttribute( "aria-label" , Ui.t( "sessions.col_kind" ) );
+      let what;
+      let minutes = Dom.el( "span" );
+      if ( step.kind === "group" ) {
+        const options = doc.step_groups.map( ( g ) => [ g.id , g.name || Ui.t( "sessions.unnamed_group" ) ] );
+        if ( !doc.step_groups.some( ( g ) => g.id === step.group ) ) options.unshift( [ step.group , Ui.t( "sessions.missing_group" ) ] );
+        const pick = Ui.select( step.group , options , ( v ) => editStep( Ui.t( "undo.step_changed" ) , ( st ) => { st.group = v; } ) , { key: key + ".group" } );
+        const open = Ui.icon( "box-arrow-up-right" , Ui.t( "sessions.group_open" ) , () => {
+          this.group = step.group;
+          Designer.refresh();
+        } );
+        const inner = Timing.groupSteps( doc , step.group ).map( ( st ) => st.kind === "run" ? ( ( doc.runs.find( ( r ) => r.id === st.run ) || {} ).name || Ui.t( "runs.unnamed" ) ) : st.name || Ui.t( "sessions.kind_" + st.kind ) );
+        what = Dom.el( "div" , { children: [
+          Dom.el( "div" , { class: "input-group" , children: [ pick , open ] } ),
+          Dom.el( "div" , { class: "small text-body-secondary step-group-list" , text: inner.join( " · " ) } ),
+        ] } );
+        pick.setAttribute( "aria-label" , Ui.t( "sessions.col_what" ) );
+        minutes = Dom.el( "span" , { class: "small text-body-secondary" , text: Ui.t( "sessions.from_group" ) } );
+        seconds = Timing.groupSeconds( doc , step.group , autoBreak / 60 );
+      } else if ( step.kind === "run" ) {
+        const options = doc.runs.map( ( r ) => [ r.id , r.name || Ui.t( "runs.unnamed" ) ] );
+        if ( !doc.runs.some( ( r ) => r.id === step.run ) ) options.unshift( [ step.run , Ui.t( "sessions.missing_run" ) ] );
+        what = Ui.select( step.run , options , ( v ) => editStep( Ui.t( "undo.step_changed" ) , ( st ) => { st.run = v; } ) , { key: key + ".run" } );
+        const run = doc.runs.find( ( r ) => r.id === step.run );
+        seconds = run ? Timing.run( doc , run ).total.mean : 0;
+      } else {
+        what = this.stepWhat( step , key , editStep );
+        // A scan whose card gives its length: the card decides, so there is
+        // nothing to type (pick "None" as the card to set minutes by hand).
+        minutes = step.card && step.card.seconds > 0
+          ? Dom.el( "span" , { class: "small text-body-secondary" , text: Ui.t( "sessions.from_card" ) } )
+          : Dom.el( "div" , { class: "input-group" , children: [
+            Ui.number( step.minutes , ( v ) => editStep( Ui.t( "undo.step_changed" ) , ( st ) => { st.minutes = Math.max( 0 , v ); } ) , { key: key + ".min" , min: 0 , step: 0.5 } ),
+            Dom.el( "span" , { class: "input-group-text" , text: Ui.t( "sessions.minutes" ) } ),
+          ] } );
+      }
+      if ( step.kind !== "group" ) what.setAttribute( "aria-label" , Ui.t( "sessions.col_what" ) );
+      // A run repeated has an automatic break between its repeats too.
+      const gaps = step.kind === "run" ? ( step.repeat - 1 ) * autoBreak : 0;
+      const length = seconds * step.repeat + gaps;
+      const repeat = Ui.number( step.repeat , ( v ) => editStep( Ui.t( "undo.step_changed" ) , ( st ) => { st.repeat = Math.max( 1 , Math.round( v ) ); } ) , { key: key + ".rep" , min: 1 , max: 100 , step: 1 } );
+      repeat.setAttribute( "aria-label" , Ui.t( "sessions.repeat_label" ) );
+      const times = Dom.el( "div" , { class: "input-group" , children: [ Dom.el( "span" , { class: "input-group-text px-1" , text: "×" } ) , repeat ] } );
+      const tail = Dom.el( "div" , { class: "step-tail" , children: [ Dom.el( "span" , { class: "step-length small" , text: on ? Timing.clock( length ) : Ui.t( "sessions.step_is_off" ) } ) ] } );
+      if ( !Doc.readOnly ) {
+        tail.appendChild( Dom.el( "div" , { class: "row-actions flex-nowrap" , children: [
+          step.kind === "run" && ( inGroup ? "listed" : holder.run_order ) !== "listed"
+            ? Ui.icon( step.pinned ? "pin-angle-fill" : "pin-angle" , Ui.t( step.pinned ? "sessions.step_unpin" : "sessions.step_pinned" ) , () => editStep( Ui.t( "undo.step_changed" ) , ( st ) => { st.pinned = !step.pinned; } ) )
+            : Dom.el( "span" ),
+          Ui.icon( on ? "toggle-on" : "toggle-off" , Ui.t( on ? "sessions.switch_off" : "sessions.switch_on" ) , () => editStep( Ui.t( "undo.step_changed" ) , ( st ) => { st.enabled = !on; } ) ),
+          Ui.icon( "arrow-up" , Ui.t( "ui.move_up" ) , () => editStep( Ui.t( "undo.step_moved" ) , ( st , s ) => Ui.move( s.steps , s.steps.indexOf( st ) , -1 ) ) , { disabled: index === 0 } ),
+          Ui.icon( "arrow-down" , Ui.t( "ui.move_down" ) , () => editStep( Ui.t( "undo.step_moved" ) , ( st , s ) => Ui.move( s.steps , s.steps.indexOf( st ) , 1 ) ) , { disabled: index === holder.steps.length - 1 } ),
+          Ui.icon( "files" , Ui.t( "ui.duplicate" ) , () => editStep( Ui.t( "undo.step_added" ) , ( st , s ) => {
+            s.steps.splice( s.steps.indexOf( st ) + 1 , 0 , Object.assign( JSON.parse( JSON.stringify( st ) ) , { id: Schema.uid( "st" ) } ) );
+          } ) ),
+          Ui.icon( "trash" , Ui.t( "ui.delete" ) , () => editStep( Ui.t( "undo.step_deleted" ) , ( st , s ) => s.steps.splice( s.steps.indexOf( st ) , 1 ) ) , { variant: "btn-outline-danger" } ),
+        ] } ) );
+      }
+      const row = Dom.el( "div" , { class: "step-row step-real" + ( on ? "" : " step-off" ) , children: [
+        Dom.el( "span" , { class: "step-start small text-body-secondary" , text: on ? Timing.clock( clock ) : "" } ),
+        Dom.el( "div" , { class: "step-kind" , children: [ kind ] } ),
+        Dom.el( "div" , { class: "step-what" , children: [ what ] } ),
+        Dom.el( "div" , { class: "step-min" , children: [ minutes ] } ),
+        Dom.el( "div" , { class: "step-rep" , children: [ times ] } ),
+        tail,
+      ] } );
+      if ( !Doc.readOnly ) row.prepend( this.grip( row , list , edit , step ) );
+      list.appendChild( row );
+      if ( on ) {
+        clock += length;
+        previous = step.kind === "group" ? Timing.groupSteps( doc , step.group ).slice( -1 )[ 0 ] || previous : step;
+      }
+    } );
+    list.appendChild( Dom.el( "div" , { class: "step-row step-end small" , children: [
+      Dom.el( "span" , { class: "step-start fw-semibold" , text: Timing.clock( clock ) } ),
+      Dom.el( "span" , { class: "step-kind text-body-secondary" , text: Ui.t( "sessions.end" ) } ),
+    ] } ) );
+    const steps = [ list ];
+    if ( !Doc.readOnly ) {
+      const add = Dom.el( "div" , { class: "row-actions mt-2" } );
+      kinds.forEach( ( kind ) => add.appendChild( Ui.button( Ui.t( "sessions.add_" + kind ) , "plus" , () => edit( Ui.t( "undo.step_added" ) , ( s , d ) => {
+        const fresh = Schema.step( kind , kind === "run" && d.runs.length ? d.runs[ 0 ].id : "" );
+        if ( kind === "group" && d.step_groups.length ) fresh.group = d.step_groups[ 0 ].id;
+        s.steps.push( fresh );
+      } ) , { small: true } ) ) );
+      if ( !inGroup ) add.appendChild( Ui.button( Ui.t( "sessions.group_from" ) , "collection" , () => this.groupFromSteps( holder ) , { small: true , title: Ui.t( "sessions.group_from_help" ) } ) );
+      steps.push( add );
+    }
+    return steps;
   },
 
   editor( session ) {
@@ -476,114 +527,7 @@ const Sessions = {
     } ) , { variant: "btn-primary" , small: true , disabled: info.runs === 0 } );
     box.appendChild( Ui.section( Ui.t( "sessions.section_length" ) , stats , { actions: [ play ] , fold: "sessions.length" } ) );
 
-    // One grid row per step: grip | start | kind | what | minutes | times |
-    // length + actions.
-    // In a narrow editor the minutes and actions drop to a second line
-    // instead of squeezing the name to nothing (see .step-row).
-    const list = Dom.el( "div" , { class: "step-list" } );
-    list.appendChild( Dom.el( "div" , { class: "step-row step-head small text-body-secondary" , children: [
-      Dom.el( "span" , { class: "step-start" , text: Ui.t( "sessions.col_start" ) } ),
-      Dom.el( "span" , { class: "step-kind" , text: Ui.t( "sessions.col_kind" ) } ),
-      Dom.el( "span" , { class: "step-what" , text: Ui.t( "sessions.col_what" ) } ),
-      Dom.el( "span" , { class: "step-min" , text: Ui.t( "sessions.col_minutes" ) } ),
-      Dom.el( "span" , { class: "step-rep" , text: Ui.t( "sessions.col_repeat" ) } ),
-      Dom.el( "span" , { class: "step-tail" , text: Ui.t( "sessions.col_length" ) } ),
-    ] } ) );
-    let clock = 0;
-    const autoBreak = session.auto_break_minutes * 60;
-    let previous = null;
-    session.steps.forEach( ( step , index ) => {
-      const key = "st." + step.id;
-      const on = step.enabled !== false;
-      if ( on && autoBreak > 0 && step.kind === "run" && previous && previous.kind === "run" ) {
-        list.appendChild( Dom.el( "div" , { class: "step-row step-auto small text-body-secondary" , children: [
-          Dom.el( "span" , { class: "step-start" , text: Timing.clock( clock ) } ),
-          Dom.el( "span" , { class: "step-kind" , text: Ui.t( "sessions.kind_break" ) } ),
-          Dom.el( "span" , { class: "step-what fst-italic" , text: Ui.t( "sessions.auto_break_row" ) } ),
-          Dom.el( "span" , { class: "step-min" } ),
-          Dom.el( "span" , { class: "step-rep" } ),
-          Dom.el( "div" , { class: "step-tail" , children: [ Dom.el( "span" , { class: "step-length small" , text: Timing.clock( autoBreak ) } ) ] } ),
-        ] } ) );
-        clock += autoBreak;
-      }
-      const editStep = ( label , fn ) => this.edit( label , ( s ) => {
-        const target = s.steps.find( ( x ) => x.id === step.id );
-        if ( target ) fn( target , s );
-      } );
-      let seconds = step.minutes * 60;
-      const kind = Ui.select( step.kind , Schema.STEP_KINDS.map( ( k ) => [ k , Ui.t( "sessions.kind_" + k ) ] ) , ( v ) => editStep( Ui.t( "undo.step_changed" ) , ( st ) => {
-        st.kind = v;
-        if ( v === "run" && !st.run && Doc.doc.runs.length ) st.run = Doc.doc.runs[ 0 ].id;
-      } ) , { key: key + ".kind" } );
-      kind.setAttribute( "aria-label" , Ui.t( "sessions.col_kind" ) );
-      let what;
-      let minutes = Dom.el( "span" );
-      if ( step.kind === "run" ) {
-        const options = doc.runs.map( ( r ) => [ r.id , r.name || Ui.t( "runs.unnamed" ) ] );
-        if ( !doc.runs.some( ( r ) => r.id === step.run ) ) options.unshift( [ step.run , Ui.t( "sessions.missing_run" ) ] );
-        what = Ui.select( step.run , options , ( v ) => editStep( Ui.t( "undo.step_changed" ) , ( st ) => { st.run = v; } ) , { key: key + ".run" } );
-        const run = doc.runs.find( ( r ) => r.id === step.run );
-        seconds = run ? Timing.run( doc , run ).total.mean : 0;
-      } else {
-        what = this.stepWhat( step , key , editStep );
-        // A scan whose card gives its length: the card decides, so there is
-        // nothing to type (pick "None" as the card to set minutes by hand).
-        minutes = step.card && step.card.seconds > 0
-          ? Dom.el( "span" , { class: "small text-body-secondary" , text: Ui.t( "sessions.from_card" ) } )
-          : Dom.el( "div" , { class: "input-group" , children: [
-            Ui.number( step.minutes , ( v ) => editStep( Ui.t( "undo.step_changed" ) , ( st ) => { st.minutes = Math.max( 0 , v ); } ) , { key: key + ".min" , min: 0 , step: 0.5 } ),
-            Dom.el( "span" , { class: "input-group-text" , text: Ui.t( "sessions.minutes" ) } ),
-          ] } );
-      }
-      what.setAttribute( "aria-label" , Ui.t( "sessions.col_what" ) );
-      // A run repeated has an automatic break between its repeats too.
-      const gaps = step.kind === "run" ? ( step.repeat - 1 ) * autoBreak : 0;
-      const length = seconds * step.repeat + gaps;
-      const repeat = Ui.number( step.repeat , ( v ) => editStep( Ui.t( "undo.step_changed" ) , ( st ) => { st.repeat = Math.max( 1 , Math.round( v ) ); } ) , { key: key + ".rep" , min: 1 , max: 100 , step: 1 } );
-      repeat.setAttribute( "aria-label" , Ui.t( "sessions.repeat_label" ) );
-      const times = Dom.el( "div" , { class: "input-group" , children: [ Dom.el( "span" , { class: "input-group-text px-1" , text: "×" } ) , repeat ] } );
-      const tail = Dom.el( "div" , { class: "step-tail" , children: [ Dom.el( "span" , { class: "step-length small" , text: on ? Timing.clock( length ) : Ui.t( "sessions.step_is_off" ) } ) ] } );
-      if ( !Doc.readOnly ) {
-        tail.appendChild( Dom.el( "div" , { class: "row-actions flex-nowrap" , children: [
-          step.kind === "run" && session.run_order !== "listed"
-            ? Ui.icon( step.pinned ? "pin-angle-fill" : "pin-angle" , Ui.t( step.pinned ? "sessions.step_unpin" : "sessions.step_pinned" ) , () => editStep( Ui.t( "undo.step_changed" ) , ( st ) => { st.pinned = !step.pinned; } ) )
-            : Dom.el( "span" ),
-          Ui.icon( on ? "toggle-on" : "toggle-off" , Ui.t( on ? "sessions.switch_off" : "sessions.switch_on" ) , () => editStep( Ui.t( "undo.step_changed" ) , ( st ) => { st.enabled = !on; } ) ),
-          Ui.icon( "arrow-up" , Ui.t( "ui.move_up" ) , () => editStep( Ui.t( "undo.step_moved" ) , ( st , s ) => Ui.move( s.steps , s.steps.indexOf( st ) , -1 ) ) , { disabled: index === 0 } ),
-          Ui.icon( "arrow-down" , Ui.t( "ui.move_down" ) , () => editStep( Ui.t( "undo.step_moved" ) , ( st , s ) => Ui.move( s.steps , s.steps.indexOf( st ) , 1 ) ) , { disabled: index === session.steps.length - 1 } ),
-          Ui.icon( "files" , Ui.t( "ui.duplicate" ) , () => editStep( Ui.t( "undo.step_added" ) , ( st , s ) => {
-            s.steps.splice( s.steps.indexOf( st ) + 1 , 0 , Object.assign( JSON.parse( JSON.stringify( st ) ) , { id: Schema.uid( "st" ) } ) );
-          } ) ),
-          Ui.icon( "trash" , Ui.t( "ui.delete" ) , () => editStep( Ui.t( "undo.step_deleted" ) , ( st , s ) => s.steps.splice( s.steps.indexOf( st ) , 1 ) ) , { variant: "btn-outline-danger" } ),
-        ] } ) );
-      }
-      const row = Dom.el( "div" , { class: "step-row step-real" + ( on ? "" : " step-off" ) , children: [
-        Dom.el( "span" , { class: "step-start small text-body-secondary" , text: on ? Timing.clock( clock ) : "" } ),
-        Dom.el( "div" , { class: "step-kind" , children: [ kind ] } ),
-        Dom.el( "div" , { class: "step-what" , children: [ what ] } ),
-        Dom.el( "div" , { class: "step-min" , children: [ minutes ] } ),
-        Dom.el( "div" , { class: "step-rep" , children: [ times ] } ),
-        tail,
-      ] } );
-      if ( !Doc.readOnly ) row.prepend( this.grip( row , list , session , step ) );
-      list.appendChild( row );
-      if ( on ) {
-        clock += length;
-        previous = step;
-      }
-    } );
-    list.appendChild( Dom.el( "div" , { class: "step-row step-end small" , children: [
-      Dom.el( "span" , { class: "step-start fw-semibold" , text: Timing.clock( clock ) } ),
-      Dom.el( "span" , { class: "step-kind text-body-secondary" , text: Ui.t( "sessions.end" ) } ),
-    ] } ) );
-    const steps = [ list ];
-    if ( !Doc.readOnly ) {
-      const add = Dom.el( "div" , { class: "row-actions mt-2" } );
-      Schema.STEP_KINDS.forEach( ( kind ) => add.appendChild( Ui.button( Ui.t( "sessions.add_" + kind ) , "plus" , () => this.edit( Ui.t( "undo.step_added" ) , ( s , d ) => {
-        s.steps.push( Schema.step( kind , kind === "run" && d.runs.length ? d.runs[ 0 ].id : "" ) );
-      } ) , { small: true } ) ) );
-      steps.push( add );
-    }
+    const steps = this.stepsList( session , ( label , fn ) => this.edit( label , fn ) , false );
     steps.push( Dom.el( "div" , { class: "mt-2" , children: [ Tables.actions( () => Tables.session( Doc.doc , session ) ) ] } ) );
     box.appendChild( Ui.section( Ui.t( "sessions.steps" ) , steps , { fold: "sessions.steps" } ) );
     box.appendChild( Draw.section( "session" , session , () => Designer.repaint( this.name ) ) );

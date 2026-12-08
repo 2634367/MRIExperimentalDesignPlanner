@@ -370,7 +370,7 @@ const Report = {
       if ( run.card ) parts.push( this.acquisition( run.name , run.card ) );
     } );
     const seen = new Set( doc.runs.map( ( run ) => run.card && run.card.id ) );
-    doc.sessions.forEach( ( session ) => session.steps.forEach( ( step ) => {
+    doc.sessions.concat( doc.step_groups ).forEach( ( holder ) => holder.steps.forEach( ( step ) => {
       if ( !step.card || step.enabled === false || seen.has( step.card.id ) ) return;
       seen.add( step.card.id );
       parts.push( this.acquisition( step.name || step.card.label , step.card ) );

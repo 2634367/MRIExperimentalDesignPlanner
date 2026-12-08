@@ -623,7 +623,7 @@ const Figures = {
     const children = ( parent ) => folders.filter( ( f ) => ( f.parent || "" ) === parent );
     const groups = [];
     children( "" ).forEach( ( top ) => {
-      const lines = [ { heading: top.name || I18n.get( "sessions.unnamed" ) } ];
+      const lines = [ { heading: top.name || I18n.get( "folders.unnamed" ) } ];
       inFolder( top.id ).forEach( ( e ) => lines.push( { entry: e } ) );
       const walk = ( parent , path ) => children( parent ).forEach( ( f ) => {
         const here = path.concat( f.name || "?" );
@@ -638,7 +638,7 @@ const Figures = {
       if ( lines.length > 1 ) groups.push( { lines: lines } );
     } );
     const loose = inFolder( "" );
-    if ( loose.length ) groups.push( { lines: ( groups.length ? [ { heading: I18n.get( "sessions.no_folder" ) } ] : [] ).concat( loose.map( ( e ) => ( { entry: e } ) ) ) } );
+    if ( loose.length ) groups.push( { lines: ( groups.length ? [ { heading: I18n.get( "folders.no_folder" ) } ] : [] ).concat( loose.map( ( e ) => ( { entry: e } ) ) ) } );
     return groups;
   },
 

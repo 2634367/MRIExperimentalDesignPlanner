@@ -6,9 +6,13 @@ An action is `<thing>.<verb>`. The things are the lists of the document and
 what they hold; the verbs are the same for all of them:
 
     list   item      trial   phase     run   block     session   step
-    folder (session folders; a session's `folder` field holds a folder id, and
-            a folder's `parent` field the id of the folder it sits in, "" for
-            the top level)
+    step_group  group_step   (steps several sessions share; a session step
+            of kind "group" names one in its `group` field)
+    folder      run_folder      trial_folder      list_folder
+            (folders of sessions, runs, trial types and lists: each of those
+            has a `folder` field holding a folder id of its own library, ""
+            for none, and a folder's `parent` field the id of the folder it
+            sits in, "" for the top level)
     add    { parent id }, fields               -> the new id
     update { parent id }, id, fields           -- only the fields given change
     delete { parent id }, id                   -- refused while something uses it
@@ -56,8 +60,15 @@ THINGS: dict[str, tuple[str, str | None, str]] = {
     "block": ("blocks", "run", "b"),
     "session": ("sessions", None, "ses"),
     "step": ("steps", "session", "st"),
+    "step_group": ("step_groups", None, "sg"),
+    "group_step": ("steps", "step_group", "st"),
     "folder": ("session_folders", None, "sf"),
+    "run_folder": ("run_folders", None, "rf"),
+    "trial_folder": ("trial_type_folders", None, "tf"),
+    "list_folder": ("list_folders", None, "lf"),
 }
+# a folder thing -> the key of what its folders hold
+FOLDER_ITEMS = {"folder": "sessions", "run_folder": "runs", "trial_folder": "trial_types", "list_folder": "lists"}
 ACTIONS = tuple(f"{thing}.{verb}" for thing in THINGS for verb in VERBS) + ("settings.update", "experiment.update", "order.set")
 
 
@@ -99,13 +110,16 @@ def _uses(doc: dict[str, Any], thing: str, wanted: object) -> list[str]:
         return [run.get("name") or run.get("id", "") for run in doc.get("runs", [])
                 if any(entry.get("trial_type") == wanted for block in run.get("blocks", []) for entry in block.get("mix", []))]
     if thing == "run":
+        return [holder.get("name") or holder.get("id", "") for holder in [*doc.get("sessions", []), *doc.get("step_groups", [])]
+                if any(step.get("run") == wanted for step in holder.get("steps", []))]
+    if thing == "step_group":
         return [session.get("name") or session.get("id", "") for session in doc.get("sessions", [])
-                if any(step.get("run") == wanted for step in session.get("steps", []))]
+                if any(step.get("kind") == "group" and step.get("group") == wanted for step in session.get("steps", []))]
     if thing == "session":
         return ["the visit order"] if wanted in doc.get("order", []) else []
-    if thing == "folder":
+    if thing in FOLDER_ITEMS:
         return [row.get("name") or row.get("id", "")
-                for row in [*doc.get("sessions", []), *doc.get("session_folders", [])]
+                for row in [*doc.get(FOLDER_ITEMS[thing], []), *doc.get(THINGS[thing][0], [])]
                 if row.get("folder") == wanted or row.get("parent") == wanted]
     return []
 

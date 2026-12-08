@@ -119,6 +119,36 @@ class ActionsTest(unittest.TestCase):
         self.act("folder.delete", id=outer)
         self.assertEqual([f["id"] for f in self.doc()["session_folders"]], [inner])
 
+    def test_runs_trial_types_and_lists_have_folders_of_their_own(self) -> None:
+        for thing, key, prefix, items, add in (
+                ("run_folder", "run_folders", "rf_", "runs", "run.add"),
+                ("trial_folder", "trial_type_folders", "tf_", "trial_types", "trial.add"),
+                ("list_folder", "list_folders", "lf_", "lists", "list.add")):
+            folder = self.act(f"{thing}.add", fields={"name": "Aim 1"})["id"]
+            self.assertTrue(folder.startswith(prefix))
+            item = self.act(add, fields={"name": "X", "folder": folder})["id"]
+            with self.assertRaisesRegex(BadActionError, "still used by X"):
+                self.act(f"{thing}.delete", id=folder)
+            self.act(f"{add.split('.')[0]}.update", id=item, fields={"folder": ""})
+            self.act(f"{thing}.delete", id=folder)
+            self.assertEqual(self.doc()[key], [])
+            self.assertEqual(self.doc()["session_folders"] if "session_folders" in self.doc() else [], [])
+
+    def test_step_groups_hold_steps_and_are_kept_while_used(self) -> None:
+        run = self.act("run.add", fields={"name": "R"})["id"]
+        group = self.act("step_group.add", fields={"name": "Setup", "steps": []})["id"]
+        self.assertTrue(group.startswith("sg_"))
+        step = self.act("group_step.add", step_group=group, fields={"kind": "run", "run": run})["id"]
+        self.assertTrue(step.startswith("st_"))
+        with self.assertRaisesRegex(BadActionError, "still used by Setup"):
+            self.act("run.delete", id=run)
+        session = self.act("session.add", fields={"name": "S", "steps": [{"id": "g", "kind": "group", "group": group}]})["id"]
+        with self.assertRaisesRegex(BadActionError, "still used by S"):
+            self.act("step_group.delete", id=group)
+        self.act("step.delete", session=session, id="g")
+        self.act("step_group.delete", id=group)
+        self.assertEqual(self.doc()["step_groups"], [])
+
     def test_settings_and_the_name(self) -> None:
         self.act("settings.update", section="scanner", fields={"tr": 0.8})
         self.act("experiment.update", fields={"name": "Renamed"})

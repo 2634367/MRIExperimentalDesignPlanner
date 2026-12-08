@@ -345,6 +345,7 @@ const Tables = {
     };
     doc.runs.forEach( ( run ) => note( run.card , run.name ) );
     doc.sessions.forEach( ( session ) => session.steps.forEach( ( step ) => { if ( step.kind === "scan" ) note( step.card , session.name ); } ) );
+    doc.step_groups.forEach( ( group ) => group.steps.forEach( ( step ) => { if ( step.kind === "scan" ) note( step.card , group.name ); } ) );
     if ( !used.size ) return null;
     const rows = Array.from( used.values() ).map( ( entry ) => {
       const a = Scanners.acquisition( entry.ref );

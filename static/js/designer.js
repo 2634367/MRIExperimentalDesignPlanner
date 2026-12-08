@@ -13,10 +13,10 @@ const Designer = {
   screens: {},
   stale: {},
   // Screens that need an open experiment.
-  docScreens: [ "overview" , "prompts" , "pictures" , "trials" , "runs" , "sessions" , "order" , "days" , "results" , "hrf" , "report" , "builder" , "settings" ],
+  docScreens: [ "outline" , "overview" , "prompts" , "pictures" , "trials" , "runs" , "sessions" , "order" , "days" , "results" , "hrf" , "report" , "builder" , "settings" ],
 
   register() {
-    [ Experiments , Overview , Prompts , MediaLibrary , Trials , Runs , Sessions , Order , Days , Results , HrfView , Report , FigureBuilder , Settings , Scanners ].forEach( ( screen ) => {
+    [ Experiments , Outline , Overview , Prompts , MediaLibrary , Trials , Runs , Sessions , Order , Days , Results , HrfView , Report , FigureBuilder , Settings , Scanners ].forEach( ( screen ) => {
       this.screens[ screen.name ] = screen;
       this.stale[ screen.name ] = true;
     } );

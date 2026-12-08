@@ -33,22 +33,42 @@ const Runs = {
     } , options );
   },
 
-  render( root ) {
+  // The runs' folder tree (static/js/foldertree.js).
+  folders() {
+    if ( !this.tree ) {
+      this.tree = FolderTree.make( {
+        library: "runs",
+        selected: () => this.selected,
+        pick: ( id ) => {
+          this.selected = id;
+          Designer.refresh();
+        },
+        chip: ( r ) => ( { id: r.id , name: r.name , meta: Timing.clock( Timing.run( Doc.doc , r ).total.mean ) } ),
+        add: ( folder ) => this.addRun( folder ),
+        copy: ( r , folder ) => this.copyRun( r , folder ),
+      } );
+    }
+    return this.tree;
+  },
+
+  addRun( folder ) {
     const doc = Doc.doc;
+    const fresh = Schema.run( Doc.nextName( "runs" , "runs.default_name" ) , doc.trial_types.length ? doc.trial_types[ 0 ].id : "" );
+    fresh.folder = folder || "";
+    Doc.change( Ui.t( "undo.run_added" ) , ( d ) => d.runs.push( fresh ) );
+    this.folders().openPath( fresh.folder );
+    this.selected = fresh.id;
+    Designer.refresh();
+  },
+
+  render( root ) {
     root.replaceChildren();
     root.appendChild( Ui.muted( Ui.t( "runs.description" ) ) );
     const run = this.current();
-    const add = Ui.button( Ui.t( "runs.new" ) , "plus-lg" , () => {
-      const fresh = Schema.run( Doc.nextName( "runs" , "runs.default_name" ) , doc.trial_types.length ? doc.trial_types[ 0 ].id : "" );
-      Doc.change( Ui.t( "undo.run_added" ) , ( d ) => d.runs.push( fresh ) );
-      this.selected = fresh.id;
-      Designer.refresh();
-    } , { variant: "btn-outline-primary" , small: true , editOnly: true } );
-    // A compact row of chips above the editor, which gets the full width.
-    root.appendChild( Ui.picker( doc.runs.map( ( r ) => ( { id: r.id , name: r.name , meta: Timing.clock( Timing.run( doc , r ).total.mean ) } ) ) , this.selected , ( id ) => {
-      this.selected = id;
-      Designer.refresh();
-    } , { unnamed: Ui.t( "runs.unnamed" ) , chips: true , add: add } ) );
+    // A compact row of chips (or the folder tree) above the editor, which
+    // gets the full width.
+    const tree = this.folders();
+    root.appendChild( tree.render( ( add ) => tree.chips( Doc.doc.runs , add ) , Ui.t( "runs.new" ) ) );
     root.appendChild( run ? this.editor( run ) : Ui.empty( Ui.t( "runs.none" ) ) );
   },
 
@@ -121,10 +141,7 @@ const Runs = {
 
     const footer = Dom.el( "div" , { class: "row-actions mt-3" } );
     footer.appendChild( Ui.button( Ui.t( "ui.duplicate" ) , "files" , () => {
-      const copy = JSON.parse( JSON.stringify( run ) );
-      copy.id = Schema.uid( "run" );
-      copy.name = ( run.name || Ui.t( "runs.unnamed" ) ) + " " + Ui.t( "ui.copy_suffix" );
-      copy.blocks.forEach( ( b ) => { b.id = Schema.uid( "b" ); } );
+      const copy = this.copyRun( run );
       Doc.change( Ui.t( "undo.run_added" ) , ( d ) => d.runs.push( copy ) );
       this.selected = copy.id;
       Designer.refresh();
@@ -138,6 +155,16 @@ const Runs = {
     } , { variant: "btn-outline-danger" , editOnly: true } ) );
     box.appendChild( footer );
     return box;
+  },
+
+  // A copy with new ids, in the same folder unless one is given.
+  copyRun( run , folder ) {
+    const copy = JSON.parse( JSON.stringify( run ) );
+    copy.id = Schema.uid( "run" );
+    copy.name = ( run.name || Ui.t( "runs.unnamed" ) ) + " " + Ui.t( "ui.copy_suffix" );
+    copy.blocks.forEach( ( b ) => { b.id = Schema.uid( "b" ); } );
+    if ( folder != null ) copy.folder = folder;
+    return copy;
   },
 
   // How well this run lets each modelled phase be estimated, on one draw of

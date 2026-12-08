@@ -185,11 +185,11 @@ Under **Blocks**, press **Add block**:
 
 A session is one visit: runs, other scans and breaks, in order.
 
-Open **Sessions** and press **New session**. **Per participant** is how many of this session each participant does.
+Open **Sessions** and press **New session**. **Visits per participant** is how many times each participant comes in for this session.
 
 ### Folders
 
-With many sessions, group them in folders. Press **New folder** and type its name in the strip. Drag a session onto a folder to put it there, or onto **No folder** to take it out.
+Sessions, runs, trial types and prompt lists each have their own folders; they work the same way on all four screens. The steps below use sessions. With many sessions, group them in folders. Press **New folder** and type its name in the strip. Drag a session onto a folder to put it there, or onto **No folder** to take it out.
 
 Folders nest to any depth. A folder's **New folder inside this one** button makes a folder within it. Drag a folder by the grip at the left of its strip onto another folder to put it inside, or onto **No folder** to bring it back to the top level. A folder lists the folders inside it first, then its own sessions, and its count includes the sessions in the folders inside it.
 
@@ -197,7 +197,19 @@ Each folder folds shut on its strip; which ones are open is remembered in this b
 
 The search box shows only the sessions, and folders, whose names contain what you type, along with the folders they sit in.
 
-Folders only group sessions on this screen. A session's place in the design, which its `ses-` label counts, stays where it was when you move it between folders. A duplicated folder's sessions go at the end.
+Folders only group things on screen: nothing that plays, and no results label, reads them. A session's `ses-` number is its visit number, from **Order** or the counts, whatever folder it is in. A duplicated folder's sessions go at the end.
+
+**Folders from name prefixes** appears when two or more names start the same way, such as "Q · Arithmetic" and "Q · Category" or "Aim 1 : Rest run". It shows what would move, then puts each into a folder named after the prefix (nested for "Aim 3 : Semantic / Story") and takes the prefix off the name. A name that would then match another keeps its whole name, since a trial type's name is what the events files call its trials. One **Undo** puts it all back.
+
+### Step groups
+
+Steps that many sessions share, such as the safety check, positioning and setup scans, can be kept once as a **step group**. Under the sessions, **Step groups** lists them; **New step group** makes one, edited with the same steps table as a session. In a session, **+ Step group** adds a group as one step. The session plays the group's steps right there, exactly as if they were written in, so lengths, automatic breaks and the drawn trials do not change.
+
+**Make step group…** under a session's steps picks a first and last step, makes them a group, and offers to put the group in place of the same steps in every other session that has them one after another. **Write into sessions** on a group does the reverse.
+
+### Outline
+
+**Outline** shows the whole design as one tree: each session with its steps, each run with its blocks, each block with its trial types. **As designed** lists every session once; **One participant** lists that participant's visits in order, with each visit's runs in the order they are drawn and the `ses-NN_run-NN` label their results get. Click a name to open it.
 
 ### Steps
 
@@ -240,7 +252,7 @@ Order, between Sessions and Days, lists every visit a participant makes, one row
 
 Each row can also be switched to another session, copied just below, or removed. **Add visit** puts one at the end. **Highlight** picks one session, dims the others, and lists the visits it falls on.
 
-While the list has visits, it decides the counts: each session's **Per participant** is how many times it appears here, and the Sessions screen shows it without letting you type it. Overview's hours follow. **Auto-fill** on Days books the visits in this order. **Clear order** empties the list; the sessions keep the counts they had, and Auto-fill goes back to booking each session its count times in a row.
+While the list has visits, it decides the counts: each session's **Visits per participant** is how many times it appears here, and the Sessions screen shows it without letting you type it. Overview's hours follow. **Auto-fill** on Days books the visits in this order. **Clear order** empties the list; the sessions keep the counts they had, and Auto-fill goes back to booking each session its count times in a row.
 
 Scripts can set the whole list with the `order.set` action (`fields: {ids: [...]}`, one session id per visit).
 
@@ -491,7 +503,7 @@ Quit keys stop the run. Whatever ran is saved. The runner prints the `--from-run
 
 Between runs, the screen shows the planned break, and a continue key starts the next run. That gives you time to restart the scanner.
 
-Results are named and laid out as in [the README](README.md#where-results-go). Each start of the runner gets its own folder, so nothing is overwritten. Before you trust a run, read its closing line: segments played, responses, pulses seen against planned, and dropped frames.
+Results are named and laid out as in [the README](README.md#where-results-go). Each run goes in `sub-<participant>/ses-<visit>/func/`, as BIDS lays them out; running a run again first moves the earlier attempt to `sourcedata/<start time>/earlier/`, so nothing is overwritten. Before you trust a run, read its closing line: segments played, responses, pulses seen against planned, and dropped frames.
 
 The **Results** screen keeps that check for every run. A local launch's runs appear when PsychoPy closes. For a bundle, press **Add run results** (on Results or in the run dialog) and choose the `.json` records. Each run gets a verdict: **OK**, **Check** (late screens, dropped frames, a quiet scanner) or **Unusable** (stopped, failed, paused, or pulses that do not cover the run), with the reasons beside it. Use **Everyone** to pick one participant. Where phases have an Expected key, each run also shows how many answers were right, the misses and the mean reaction time of right answers, and **Behaviour** adds these up per participant, or per trial type for one participant.
 

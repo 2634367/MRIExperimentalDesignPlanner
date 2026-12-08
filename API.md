@@ -97,7 +97,7 @@ Requests are limited per client address: 1200 per 60 seconds by default (`server
 | `GET /api/experiments` | Key | The list: `id`, `name`, `owner`, `owner_name`, `is_owner`, `editors`, `revision`, `created_at`, `updated_at`, `updated_by_name`. |
 | `POST /api/experiments` | Key | `{doc}`. Answers 201 with the row and `doc`. |
 | `GET /api/experiments/{id}` | Key | The row and `doc`. `?sections=sessions,runs` limits `doc` to those top-level keys. |
-| `GET /api/experiments/{id}/outline` | Key | Ids and names only: sessions (with step run names), runs (with block trial type names), trial types, lists, folders, the visit order, figures, and `revision`. |
+| `GET /api/experiments/{id}/outline` | Key | Ids and names only: sessions (with step run and step group names), step groups, runs (with block trial type names), trial types, lists, the folders of each, the visit order, figures, and `revision`. |
 | `GET /api/experiments/{id}/revision` | Key | `{revision, updated_by_name}`. What an open page polls. `updated_by_name` is empty if you made the last save. |
 | `POST /api/experiments/{id}/save` | Key | `{doc, base_revision}`. Answers `{id, revision, updated_at}`, or 409 if it changed since. |
 | `POST /api/experiments/{id}/patch` | Key | `{ops, base_revision}`: JSON Patch on any part of the doc. See [patch_experiment](#patch_experiment). Answers like a save, or 409. |
@@ -290,7 +290,7 @@ Any key:
 | `list_team` | none | `{members}`: id and display name. |
 | `list_experiments` | none | `{experiments}`: rows without the document. |
 | `get_experiment` | `experiment_id`, `sections` (optional) | The row and `doc`. `sections` (`"sessions,runs"`) limits `doc` to those top-level keys: a big design is too large to read whole. |
-| `experiment_outline` | `experiment_id` | Ids and names of every session, run, trial type, list, folder and figure, the visit order, and `revision`. Start here. |
+| `experiment_outline` | `experiment_id` | Ids and names of every session, step group, run, trial type, list, folder and figure, the visit order, and `revision`. Start here. |
 | `save_experiment` | `experiment_id`, `doc`, `base_revision` | `{id, revision, updated_at}`. Send the whole document. Refused if it changed since: read it again and reapply. For a small change use `patch_experiment` or `experiment_action`. |
 | `patch_experiment` | `experiment_id`, `ops`, `base_revision` | `{id, revision, updated_at}`. Changes part of the doc; see below. |
 | `experiment_action` | `experiment_id`, `action`, `base_revision` (optional), and see below | `{revision}`, with `id` after an add. |
@@ -365,6 +365,14 @@ An action is `<thing>.<verb>`:
 | `block` | `blocks` of a run | `run` | `b_` |
 | `session` | `doc.sessions` | | `ses_` |
 | `step` | `steps` of a session | `session` | `st_` |
+| `step_group` | `doc.step_groups` | | `sg_` |
+| `group_step` | `steps` of a step group | `step_group` | `st_` |
+| `folder` | `doc.session_folders` | | `sf_` |
+| `run_folder` | `doc.run_folders` | | `rf_` |
+| `trial_folder` | `doc.trial_type_folders` | | `tf_` |
+| `list_folder` | `doc.list_folders` | | `lf_` |
+
+A session step with `kind: "group"` names a step group in its `group` field and plays that group's steps in its place. Sessions, runs, trial types and lists name their folder in a `folder` field (`""` for none); a folder names the folder it sits in as `parent`. Folders only change how the screens look.
 
 | Verb | Arguments | What it does |
 |---|---|---|

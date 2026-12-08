@@ -174,15 +174,49 @@ const Timing = {
   },
 
   // The steps that happen. A step switched off stays in the design but
-  // takes no time and plays nothing, as if it were not there.
-  activeSteps( session ) {
-    return session.steps.filter( ( step ) => step.enabled !== false );
+  // takes no time and plays nothing, as if it were not there. A group step
+  // is replaced by its group's steps (doc.step_groups), so from here on a
+  // group is the same as its steps written into the session; a group that
+  // is gone (or no doc) plays nothing.
+  activeSteps( session , doc ) {
+    const out = [];
+    session.steps.forEach( ( step ) => {
+      if ( step.enabled === false ) return;
+      if ( step.kind !== "group" ) out.push( step );
+      else this.groupSteps( doc , step.group ).forEach( ( inner ) => out.push( inner ) );
+    } );
+    return out;
+  },
+
+  // A group's steps that are switched on, or none if it is gone.
+  groupSteps( doc , id ) {
+    const group = doc && doc.step_groups ? doc.step_groups.find( ( g ) => g.id === id ) : null;
+    return group ? group.steps.filter( ( step ) => step.enabled !== false ) : [];
   },
 
   // Those steps in the order they happen, a step repeated N times listed N
-  // times, so a run x3 is simply three runs from here on.
-  playedSteps( session ) {
-    return [].concat( ...this.activeSteps( session ).map( ( step ) => Array( step.repeat || 1 ).fill( step ) ) );
+  // times, so a run x3 is simply three runs from here on. A group repeated
+  // N times plays all its steps, then all of them again.
+  playedSteps( session , doc ) {
+    const out = [];
+    const times = ( step ) => Array( step.repeat || 1 ).fill( step );
+    session.steps.forEach( ( step ) => {
+      if ( step.enabled === false ) return;
+      if ( step.kind !== "group" ) {
+        out.push( ...times( step ) );
+        return;
+      }
+      const inner = this.groupSteps( doc , step.group );
+      for ( let r = 0; r < ( step.repeat || 1 ); r += 1 ) inner.forEach( ( s ) => out.push( ...times( s ) ) );
+    } );
+    return out;
+  },
+
+  // A group's length in seconds, once through (mean, as runs vary), with
+  // the automatic breaks of a session that has autoBreakMinutes between
+  // runs next to each other inside it.
+  groupSeconds( doc , id , autoBreakMinutes ) {
+    return this.items( doc , { steps: [ { kind: "group" , group: id , enabled: true , repeat: 1 } ] , auto_break_minutes: autoBreakMinutes || 0 } ).reduce( ( sum , item ) => sum + item.seconds.mean , 0 );
   },
 
   // A session in console order: each step with its span, and the automatic
@@ -193,7 +227,7 @@ const Timing = {
   items( doc , session , played ) {
     const out = [];
     const brk = session.auto_break_minutes * 60;
-    const steps = played || this.playedSteps( session );
+    const steps = played || this.playedSteps( session , doc );
     steps.forEach( ( step , index ) => {
       const previous = steps[ index - 1 ];
       if ( brk > 0 && step.kind === "run" && previous && previous.kind === "run" ) {

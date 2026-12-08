@@ -94,7 +94,7 @@ const Draw = {
   visitsOf( kind , id ) {
     return Compile.visitSequence( Doc.doc , this.currentParticipant() )
       .map( ( session , index ) => ( { visit: index + 1 , session: session } ) )
-      .filter( ( v ) => v.session && ( kind === "session" ? v.session.id === id : Timing.playedSteps( v.session ).some( ( st ) => st.kind === "run" && st.run === id ) ) );
+      .filter( ( v ) => v.session && ( kind === "session" ? v.session.id === id : Timing.playedSteps( v.session , Doc.doc ).some( ( st ) => st.kind === "run" && st.run === id ) ) );
   },
 
   // "Generated order": the seed bar, which visit to show, and its trials.

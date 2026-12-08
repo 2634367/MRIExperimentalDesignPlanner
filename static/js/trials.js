@@ -34,23 +34,58 @@ const Trials = {
     } , options );
   },
 
+  // The trial types' folder tree (static/js/foldertree.js).
+  folders() {
+    if ( !this.tree ) {
+      this.tree = FolderTree.make( {
+        library: "trial_types",
+        selected: () => this.selected,
+        pick: ( id ) => {
+          this.selected = id;
+          Designer.refresh();
+        },
+        chip: ( t ) => ( { id: t.id , name: t.name , color: t.color , meta: Timing.clock( Timing.trial( Doc.doc , t ).mean ) } ),
+        add: ( folder ) => this.addType( folder ),
+        copy: ( t , folder ) => this.copyType( t , folder ),
+      } );
+    }
+    return this.tree;
+  },
+
+  addType( folder ) {
+    const doc = Doc.doc;
+    const fresh = Schema.trialType( Doc.nextName( "trial_types" , "trials.default_name" ) );
+    if ( doc.lists.length ) fresh.list = doc.lists[ 0 ].id;
+    fresh.folder = folder || "";
+    Doc.change( Ui.t( "undo.trial_added" ) , ( d ) => d.trial_types.push( fresh ) );
+    this.folders().openPath( fresh.folder );
+    this.selected = fresh.id;
+    Designer.refresh();
+  },
+
+  // A copy with new ids, in the same folder unless one is given.
+  copyType( tt , folder ) {
+    const copy = JSON.parse( JSON.stringify( tt ) );
+    copy.id = Schema.uid( "tt" );
+    copy.name = ( tt.name || Ui.t( "trials.unnamed" ) ) + " " + Ui.t( "ui.copy_suffix" );
+    copy.phases.forEach( ( p ) => { p.id = Schema.uid( "ph" ); p.layers.forEach( ( l ) => { l.id = Schema.uid( "l" ); } ); } );
+    if ( folder != null ) copy.folder = folder;
+    return copy;
+  },
+
   render( root ) {
     const doc = Doc.doc;
     root.replaceChildren();
     root.appendChild( Ui.muted( Ui.t( "trials.description" ) ) );
     const tt = this.current();
-    const add = Ui.button( Ui.t( "trials.new" ) , "plus-lg" , () => {
-      const fresh = Schema.trialType( Doc.nextName( "trial_types" , "trials.default_name" ) );
-      if ( doc.lists.length ) fresh.list = doc.lists[ 0 ].id;
-      Doc.change( Ui.t( "undo.trial_added" ) , ( d ) => d.trial_types.push( fresh ) );
-      this.selected = fresh.id;
-      Designer.refresh();
-    } , { variant: "btn-outline-primary" , editOnly: true } );
-    // A dropdown above the editor, which gets the full width.
-    root.appendChild( Ui.picker( doc.trial_types.map( ( t ) => ( { id: t.id , name: t.name , color: t.color , meta: Timing.clock( Timing.trial( doc , t ).mean ) } ) ) , this.selected , ( id ) => {
+    const manage = tt ? this.manage( tt ) : [];
+    // A dropdown (or the folder tree) above the editor, which gets the full
+    // width.
+    const tree = this.folders();
+    root.appendChild( tree.render( ( add ) => Ui.picker( doc.trial_types.map( ( t ) => ( { id: t.id , name: t.name , color: t.color , meta: Timing.clock( Timing.trial( doc , t ).mean ) } ) ) , this.selected , ( id ) => {
       this.selected = id;
       Designer.refresh();
-    } , { unnamed: Ui.t( "trials.unnamed" ) , dropdown: true , add: [ add ].concat( tt ? this.manage( tt ) : [] ) , label: Ui.t( "nav.trials" ) } ) );
+    } , { unnamed: Ui.t( "trials.unnamed" ) , dropdown: true , add: [ add ].concat( manage ) , label: Ui.t( "nav.trials" ) } ) , Ui.t( "trials.new" ) , manage ) );
     root.appendChild( tt ? this.editor( tt ) : Ui.empty( Ui.t( "trials.none" ) ) );
   },
 
@@ -129,10 +164,7 @@ const Trials = {
     const usedBy = Validate.usages( Doc.doc , "trial_type" , tt.id );
     const buttons = [];
     buttons.push( Ui.button( Ui.t( "ui.duplicate" ) , "files" , () => {
-      const copy = JSON.parse( JSON.stringify( tt ) );
-      copy.id = Schema.uid( "tt" );
-      copy.name = ( tt.name || Ui.t( "trials.unnamed" ) ) + " " + Ui.t( "ui.copy_suffix" );
-      copy.phases.forEach( ( p ) => { p.id = Schema.uid( "ph" ); p.layers.forEach( ( l ) => { l.id = Schema.uid( "l" ); } ); } );
+      const copy = this.copyType( tt );
       Doc.change( Ui.t( "undo.trial_added" ) , ( d ) => d.trial_types.push( copy ) );
       this.selected = copy.id;
       Designer.refresh();

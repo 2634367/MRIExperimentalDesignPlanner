@@ -12,5 +12,5 @@ the designer's own browser player: both play the same file.
 It needs Python 3.9+ and PsychoPy; nothing else.
 """
 
-__version__ = "1.0"
+__version__ = "1.1"
 FORMAT = "fmri-run-plan/1"

@@ -43,7 +43,7 @@ const Nav = {
   topScreens: [ "experiments" , "scanners" , "account" , "appearance" , "shortcuts" , "files" , "about" ,
     "users" , "invite-links" , "all-keys" , "logs" , "jobs" , "webhooks" , "app-settings" ,
     "password" , "pin" , "two-factor" , "api-keys" ],
-  docScreens: [ "overview" , "prompts" , "pictures" , "trials" , "runs" , "sessions" , "order" , "days" , "results" , "hrf" , "report" , "builder" , "settings" ],
+  docScreens: [ "outline" , "overview" , "prompts" , "pictures" , "trials" , "runs" , "sessions" , "order" , "days" , "results" , "hrf" , "report" , "builder" , "settings" ],
   // First path parts an experiment slug may not be (pages.py RESERVED).
   reserved: [ "api" , "s" , "cal" , "login" , "join" , "js" , "css" , "vendor" , "mcp" , "metrics" , "media" ,
     "index.html" , "favicon.ico" , "robots.txt" , "wsu-mark.svg" ],

@@ -202,8 +202,8 @@ def used_by(store: Store, doc: dict[str, Any]) -> list[dict[str, Any]]:
 
     for run in doc.get("runs") or []:
         note(run)
-    for session in doc.get("sessions") or []:
-        for step in (session.get("steps") if isinstance(session, dict) else None) or []:
+    for holder in [*(doc.get("sessions") or []), *(doc.get("step_groups") or [])]:
+        for step in (holder.get("steps") if isinstance(holder, dict) else None) or []:
             note(step)
     found = []
     for card_id in wanted:

@@ -198,13 +198,42 @@ class ResultsTest(unittest.TestCase):
     def test_a_trial_preview_has_a_name_too(self) -> None:
         self.assertEqual(self.log.name_for(self.plan("trial-ab_c"), "P01"), "sub-P01_task-InnerSpeechv2_acq-trialabc")
 
-    def test_starting_again_never_shares_a_folder_and_finds_the_last_attempt(self) -> None:
+    def test_a_visit_number_sets_the_session_and_beats_the_label(self) -> None:
+        name = self.log.name_for(self.plan("sub-P01_ses-03_run-02", visit=7), "P01")
+        self.assertEqual(name, "sub-P01_ses-07_task-InnerSpeechv2_run-02")
+        self.assertEqual(self.log.name_for(self.plan("sub-P01_ses-03_run-02"), "P01"), "sub-P01_ses-03_task-InnerSpeechv2_run-02")
+
+    def test_files_go_in_the_bids_folders_and_sourcedata_stays_uncreated(self) -> None:
+        name = self.log.name_for(self.plan(visit=3), "P01")
+        paths = {
+            self.log.write_run(name, {}), self.log.open_events(name).path,
+            self.log.write_sidecar(name, [], {"aborted": False}),
+        }
+        func = self.out / "sub-P01" / "ses-03" / "func"
+        self.assertEqual({p.parent for p in paths}, {func})
+        self.assertEqual(sorted(p.name for p in paths), [f"{name}.json", f"{name}_events.json", f"{name}_events.tsv"])
+        plain = self.log.name_for(self.plan("run-01"), "P01")
+        self.assertEqual(self.log.write_run(plain, {}).parent, self.out / "sub-P01" / "func")
+        self.assertFalse((self.out / "sourcedata").exists())
+
+    def test_starting_again_sets_the_last_attempt_aside_and_finds_it_first(self) -> None:
         name = self.log.name_for(self.plan(), "P01")
         self.log.open_events(name).close()
-        again = logging_.Log(self.out)
-        self.assertNotEqual(again.dir, self.log.dir)
-        self.assertEqual(again.earlier_results(name), [self.log.dir / f"{name}_events.tsv"])
+        mine = self.out / "sub-P01" / "ses-01" / "func" / f"{name}_events.tsv"
         self.assertEqual(self.log.earlier_results(name), [])
+        again = logging_.Log(self.out)
+        self.assertEqual(again.earlier_results(name), [mine])
+        again.open_events(name).close()
+        self.assertEqual(again.earlier_results(name), [])
+        kept = again.source_dir() / "earlier" / "sub-P01" / "ses-01" / "func" / f"{name}_events.tsv"
+        self.assertTrue(kept.exists() and mine.exists())
+
+    def test_an_old_flat_folder_still_counts_as_an_earlier_result(self) -> None:
+        name = self.log.name_for(self.plan(), "P01")
+        old = self.out / "20260101T000000"
+        old.mkdir()
+        (old / f"{name}_events.tsv").write_text("onset\n", encoding="utf-8")
+        self.assertEqual(self.log.earlier_results(name), [old / f"{name}_events.tsv"])
 
     def test_a_row_is_on_disk_before_the_run_ends(self) -> None:
         events = self.log.open_events("sub-a", [{"item_values": {"answer": "yes"}}])

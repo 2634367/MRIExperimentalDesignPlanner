@@ -138,9 +138,11 @@ Run it
     --planner URL --experiment ID --key-file key.txt --only ses-01
 
   Escape quits and says how to carry on. The trigger key is "{trigger}".
-  Results go in data/<start time>/, so running again never overwrites anything:
-  per run, a BIDS <name>_events.tsv and <name>_events.json, and a <name>.json
-  run record. data/events.jsonl is an append-only log of everything that happened.
+  Results go in data/sub-<X>/ses-<NN>/func/ (data/sub-<X>/func/ without a
+  session): per run, a BIDS <name>_events.tsv and <name>_events.json, and a
+  <name>.json run record. Running a run again moves the earlier files to
+  data/sourcedata/<start time>/earlier/ first, so nothing is overwritten.
+  data/events.jsonl is an append-only log of everything that happened.
 
 What is in here
 {plans}

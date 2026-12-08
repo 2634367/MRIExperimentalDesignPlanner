@@ -60,6 +60,19 @@ class SeenTest(unittest.TestCase):
         (start / "sub-01_run-01_events.json").write_text(json.dumps({"onset": {"Units": "s"}}), encoding="utf-8")
         self.assertEqual(seen.add_folder(self.store, "x", folder), 1)
 
+    def test_bids_layout_and_old_flat_layout_are_both_read(self) -> None:
+        folder = Path(self.directory.name) / "data"
+        func = folder / "sub-01" / "ses-02" / "func"
+        func.mkdir(parents=True)
+        (func / "sub-01_ses-02_task-t_run-01.json").write_text(json.dumps(record(visit=2)), encoding="utf-8")
+        (func / "sub-01_ses-02_task-t_run-01_events.json").write_text(json.dumps({"onset": {"Units": "s"}}), encoding="utf-8")
+        (folder / "sourcedata").mkdir()
+        old = folder / "20261105T120000"
+        old.mkdir()
+        (old / "sub-01_task-t_run-02.json").write_text(json.dumps(record(label="run-02")), encoding="utf-8")
+        self.assertEqual(seen.add_folder(self.store, "x", folder), 2)
+        self.assertEqual(seen.read(self.store, "x", "01")["runs"], 2)
+
     def test_uploads_for_another_experiment_are_ignored(self) -> None:
         self.assertEqual(seen.add_runs(self.store, "y", [seen.summarise(record())]), 0)
 

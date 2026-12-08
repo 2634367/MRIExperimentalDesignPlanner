@@ -238,13 +238,15 @@ Only the runner writes results. They go under `--out`:
 ```
 <out>/
   events.jsonl                 append-only: every pulse, press and segment of every launch
-  <start time>/                one folder per start of the runner, e.g. 20261105T141522
+  sub-<X>/ses-<NN>/func/       BIDS layout; sub-<X>/func/ when the run has no session
     <name>_events.tsv          BIDS events: one row per segment shown
     <name>_events.json         BIDS sidecar saying what the columns mean
     <name>.json                the run record
+  sourcedata/<start time>/     e.g. 20261105T141522; only created when needed
+    earlier/                   a run already on disk is moved here before it is written again
 ```
 
-A new folder for each start means running again never overwrites an attempt. The runner warns if a run already has results.
+Running a run again never overwrites an attempt: the earlier files are moved to `sourcedata/<start time>/earlier/` first. The runner warns if a run already has results. Results from runner versions before 1.1, in one folder per start directly under `<out>`, are still read.
 
 | Route | `<out>` |
 |---|---|

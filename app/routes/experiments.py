@@ -42,11 +42,15 @@ DOC_GUIDE = (
     "The doc holds scanner settings, display defaults, the fixation mark, design-wide jitter, the hours budget, media "
     "(pictures by sha256), prompt lists (columns + items), trial_types (phases with durations and layers; a layer value "
     "written {column} is filled from the trial's prompt item; a duration with inherit set follows doc.jitter), runs "
-    "(blocks of trial types), sessions (steps, each with a repeat count), session_folders, order (session ids, one per "
+    "(blocks of trial types), sessions (steps, each with a repeat count; a step of kind group plays a step group's "
+    "steps in its place), step_groups (steps several sessions share), session_folders, run_folders, "
+    "trial_type_folders and list_folders (display-only folder trees; sessions, runs, trial types and lists name theirs "
+    "in a folder field), order (session ids, one per "
     "visit), figures (Figure builder grids: trial type ids in panel order and display options) and calendar "
     "(participants and bookings). Its top-level keys are " + ", ".join(
         ("format_version", "name", "notes", "meta", "scanner", "display", "fixation", "jitter", "schedule", "keys", "hrf",
-         "budget", "limits", "media", "lists", "trial_types", "runs", "sessions", "session_folders", "order", "figures",
+         "budget", "limits", "media", "lists", "trial_types", "runs", "sessions", "step_groups", "session_folders", "run_folders",
+         "trial_type_folders", "list_folders", "order", "figures",
          "calendar")) + "."
 )
 SMALL_CHANGES = (
@@ -55,9 +59,9 @@ SMALL_CHANGES = (
     "and get_experiment's sections gives only the keys you name."
 )
 ACTION_GUIDE = (
-    "action is <thing>.<verb>: things are list, item, trial, phase, run, block, session, step, folder (a session folder; a session's folder field holds its id, \"\" for none, and a folder's parent field the id of the folder it sits in, \"\" for the top level); verbs are add (fields; "
+    "action is <thing>.<verb>: things are list, item, trial, phase, run, block, session, step, step_group, group_step (a step of a step group: steps sessions share, played wherever a session step of kind group names the group in its group field), folder, run_folder, trial_folder and list_folder (folders of sessions, runs, trial types and lists; each of those has a folder field holding its folder's id, \"\" for none, and a folder's parent field holds the id of the folder it sits in, \"\" for the top level); verbs are add (fields; "
     "returns the new id), update (id, fields; only those fields change), delete (id; refused while something uses it) "
-    "and move (id, position from 0). An item needs list, a phase trial, a block run, a step session: each the parent's "
+    "and move (id, position from 0). An item needs list, a phase trial, a block run, a step session, a group_step step_group: each the parent's "
     "id. Also settings.update (section: scanner, display, keys, budget, limits, hrf, jitter, fixation or meta; fields) "
     "and experiment.update (fields: name, notes). A new thing needs only the fields you care about; the rest get their "
     "defaults. order.set (fields: ids, a list of session ids, one per visit in the order each participant does them) "
@@ -427,6 +431,7 @@ class RunAction(RequestType):
     trial: Annotated[str, Meta(description="The trial type, for a phase action.")] | msgspec.UnsetType = msgspec.UNSET
     run: Annotated[str, Meta(description="The run, for a block action.")] | msgspec.UnsetType = msgspec.UNSET
     session: Annotated[str, Meta(description="The session, for a step action.")] | msgspec.UnsetType = msgspec.UNSET
+    step_group: Annotated[str, Meta(description="The step group, for a group_step action.")] | msgspec.UnsetType = msgspec.UNSET
     base_revision: Annotated[int, Meta(ge=1, description="The revision the change was made from. Given, a changed "
                                        "experiment refuses it with 409; left out, the action applies to the latest.")] | msgspec.UnsetType = msgspec.UNSET
 
@@ -476,11 +481,16 @@ def outline(experiment: Experiment) -> dict[str, Any]:
     run_names = {run.get("id"): run.get("name", "") for run in rows("runs")}
     trial_names = {trial.get("id"): trial.get("name", "") for trial in rows("trial_types")}
 
+    group_names = {group.get("id"): group.get("name", "") for group in rows("step_groups")}
+
     def step(row: dict[str, Any]) -> dict[str, Any]:
         found = _named(row, "id", "kind", "name", "repeat", "enabled")
         if row.get("run"):
             found["run_id"] = row["run"]
             found["run_name"] = run_names.get(row["run"], "")
+        if row.get("kind") == "group":
+            found["group_id"] = row.get("group", "")
+            found["group_name"] = group_names.get(row.get("group"), "")
         return found
 
     def block(row: dict[str, Any]) -> dict[str, Any]:
@@ -494,13 +504,18 @@ def outline(experiment: Experiment) -> dict[str, Any]:
         "sessions": [dict(_named(row, "id", "name", "count", "folder"),
                           steps=[step(item) for item in row.get("steps") or [] if isinstance(item, dict)])
                      for row in rows("sessions")],
+        "step_groups": [dict(_named(row, "id", "name"), steps=[step(item) for item in row.get("steps") or [] if isinstance(item, dict)])
+                        for row in rows("step_groups")],
         "session_folders": [_named(row, "id", "name", "parent") for row in rows("session_folders")],
+        "run_folders": [_named(row, "id", "name", "parent") for row in rows("run_folders")],
+        "trial_type_folders": [_named(row, "id", "name", "parent") for row in rows("trial_type_folders")],
+        "list_folders": [_named(row, "id", "name", "parent") for row in rows("list_folders")],
         "order": [wanted for wanted in doc.get("order") or [] if isinstance(wanted, str)],
-        "runs": [dict(_named(row, "id", "name"), blocks=[block(item) for item in row.get("blocks") or [] if isinstance(item, dict)])
+        "runs": [dict(_named(row, "id", "name", "folder"), blocks=[block(item) for item in row.get("blocks") or [] if isinstance(item, dict)])
                  for row in rows("runs")],
-        "trial_types": [dict(_named(row, "id", "name", "notes", "list"),
+        "trial_types": [dict(_named(row, "id", "name", "notes", "list", "folder"),
                              phases=[phase.get("name", "") for phase in row.get("phases") or [] if isinstance(phase, dict)])
                         for row in rows("trial_types")],
-        "lists": [dict(_named(row, "id", "name", "columns"), items=len(row.get("items") or [])) for row in rows("lists")],
+        "lists": [dict(_named(row, "id", "name", "columns", "folder"), items=len(row.get("items") or [])) for row in rows("lists")],
         "figures": [_named(row, "id", "name") for row in rows("figures")],
     }

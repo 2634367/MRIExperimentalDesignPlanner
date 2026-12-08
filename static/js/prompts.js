@@ -40,31 +40,69 @@ const Prompts = {
     } , options );
   },
 
+  // The lists' folder tree (static/js/foldertree.js).
+  folders() {
+    if ( !this.tree ) {
+      this.tree = FolderTree.make( {
+        library: "lists",
+        selected: () => this.selected,
+        pick: ( id ) => {
+          this.selected = id;
+          this.filter = "";
+          Designer.refresh();
+        },
+        chip: ( l ) => ( { id: l.id , name: l.name , meta: String( l.items.length ) } ),
+        add: ( folder ) => this.addList( folder ),
+        copy: ( l , folder ) => this.copyList( l , folder ),
+      } );
+    }
+    return this.tree;
+  },
+
+  addList( folder ) {
+    const fresh = Schema.list( Doc.nextName( "lists" , "lists.default_name" ) );
+    fresh.folder = folder || "";
+    Doc.change( Ui.t( "undo.list_added" ) , ( d ) => d.lists.push( fresh ) );
+    this.folders().openPath( fresh.folder );
+    this.selected = fresh.id;
+    Designer.refresh();
+  },
+
+  // A copy with new ids, in the same folder unless one is given.
+  copyList( list , folder ) {
+    const copy = JSON.parse( JSON.stringify( list ) );
+    copy.id = Schema.uid( "list" );
+    copy.name = ( list.name || Ui.t( "lists.unnamed" ) ) + " " + Ui.t( "ui.copy_suffix" );
+    copy.items.forEach( ( item ) => { item.id = Schema.uid( "i" ); } );
+    if ( folder != null ) copy.folder = folder;
+    return copy;
+  },
+
   render( root ) {
     root.replaceChildren();
     root.appendChild( Ui.muted( Ui.t( "lists.description" ) ) );
     const lists = Doc.doc.lists;
     const list = this.current();
 
-    const bar = Dom.el( "div" , { class: "d-flex flex-wrap gap-2 align-items-center mb-3" } );
-    const pills = Dom.el( "ul" , { class: "nav nav-pills flex-wrap gap-1" } );
-    lists.forEach( ( l ) => {
-      const link = Dom.el( "button" , { class: "nav-link" + ( l.id === this.selected ? " active" : "" ) , attrs: { type: "button" } , text: ( l.name || Ui.t( "lists.unnamed" ) ) + " (" + l.items.length + ")" } );
-      link.addEventListener( "click" , () => {
-        this.selected = l.id;
-        this.filter = "";
-        Designer.refresh();
+    const plain = ( add ) => {
+      const bar = Dom.el( "div" , { class: "d-flex flex-wrap gap-2 align-items-center" } );
+      const pills = Dom.el( "ul" , { class: "nav nav-pills flex-wrap gap-1" } );
+      lists.forEach( ( l ) => {
+        const link = Dom.el( "button" , { class: "nav-link" + ( l.id === this.selected ? " active" : "" ) , attrs: { type: "button" } , text: ( l.name || Ui.t( "lists.unnamed" ) ) + " (" + l.items.length + ")" } );
+        link.addEventListener( "click" , () => {
+          this.selected = l.id;
+          this.filter = "";
+          Designer.refresh();
+        } );
+        pills.appendChild( Dom.el( "li" , { class: "nav-item" , children: [ link ] } ) );
       } );
-      pills.appendChild( Dom.el( "li" , { class: "nav-item" , children: [ link ] } ) );
-    } );
-    bar.appendChild( pills );
-    bar.appendChild( Ui.button( Ui.t( "lists.new" ) , "plus-lg" , () => {
-      const fresh = Schema.list( Doc.nextName( "lists" , "lists.default_name" ) );
-      Doc.change( Ui.t( "undo.list_added" ) , ( d ) => d.lists.push( fresh ) );
-      this.selected = fresh.id;
-      Designer.refresh();
-    } , { variant: "btn-outline-primary" , editOnly: true } ) );
-    root.appendChild( bar );
+      bar.appendChild( pills );
+      bar.appendChild( add );
+      return bar;
+    };
+    const picker = this.folders().render( plain , Ui.t( "lists.new" ) );
+    picker.classList.add( "mb-3" );
+    root.appendChild( picker );
 
     if ( !list ) {
       root.appendChild( Ui.empty( Ui.t( "lists.none" ) ) );
@@ -85,10 +123,7 @@ const Prompts = {
       Ui.button( Ui.t( "lists.import" ) , "upload" , () => this.importDialog( list ) , { editOnly: true } ),
       Ui.button( Ui.t( "lists.export" ) , "download" , () => this.exportCsv( list ) ),
       Ui.button( Ui.t( "ui.duplicate" ) , "files" , () => {
-        const copy = JSON.parse( JSON.stringify( list ) );
-        copy.id = Schema.uid( "list" );
-        copy.name = ( list.name || Ui.t( "lists.unnamed" ) ) + " " + Ui.t( "ui.copy_suffix" );
-        copy.items.forEach( ( item ) => { item.id = Schema.uid( "i" ); } );
+        const copy = this.copyList( list );
         Doc.change( Ui.t( "undo.list_added" ) , ( d ) => d.lists.push( copy ) );
         this.selected = copy.id;
         Designer.refresh();

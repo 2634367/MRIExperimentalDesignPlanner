@@ -105,8 +105,8 @@ const Compile = {
   // A session's steps as one visit plays them: repeats spelled out, and the
   // run steps put in the session's run order. Scans, breaks and pinned runs
   // stay where they are.
-  visitSteps( session , rng , occurrence ) {
-    return this.arrange( Timing.playedSteps( session ) , ( step ) => step.kind !== "run" || step.pinned , session.run_order , rng , occurrence );
+  visitSteps( doc , session , rng , occurrence ) {
+    return this.arrange( Timing.playedSteps( session , doc ) , ( step ) => step.kind !== "run" || step.pinned , session.run_order , rng , occurrence );
   },
 
   // -- layers ---------------------------------------------------------------
@@ -559,11 +559,29 @@ const Compile = {
     return out;
   },
 
+  // The runs each visit of a participant's study plays, in the order that
+  // visit plays them: [{ visit, session, runs[] }]. The run order is drawn
+  // exactly as study() draws it, without drawing any trials, so the nth run
+  // here is the one labelled ses-<visit>_run-<n>.
+  visitRuns( doc , options ) {
+    const master = this.masterSeed( doc , options.seed , options.participant );
+    const times = {};
+    return this.visitSequence( doc , options.participant ).map( ( session , index ) => {
+      if ( !session ) return null;
+      const visit = index + 1;
+      const occurrence = times[ session.id ] || 0;
+      times[ session.id ] = occurrence + 1;
+      const steps = this.visitSteps( doc , session , this.rng( this.mix( master , "visit" , visit , "runs" ) ) , occurrence );
+      const runs = steps.filter( ( st ) => st.kind === "run" ).map( ( st ) => doc.runs.find( ( r ) => r.id === st.run ) ).filter( Boolean );
+      return { visit: visit , session: session , runs: runs };
+    } ).filter( Boolean );
+  },
+
   // One visit of a study. With options null only the items are drawn (no
   // plans), which is all an earlier visit has to do for the ones after it.
   visitPlans( doc , experiment , session , visit , occurrence , master , picker , runTimes , options ) {
     picker.newSession();
-    const steps = this.visitSteps( session , this.rng( this.mix( master , "visit" , visit , "runs" ) ) , occurrence );
+    const steps = this.visitSteps( doc , session , this.rng( this.mix( master , "visit" , visit , "runs" ) ) , occurrence );
     const sessionNumber = String( visit ).padStart( 2 , "0" );
     const before = picker.warnings.length;
     const plans = [];

@@ -22,8 +22,13 @@
 //                  block_order (listed|shuffle|rotate),
 //                  blocks[{ mix[{ trial_type, count }], repeat, order, pinned, rest_after }] }
 //   sessions[]   { count, auto_break_minutes, run_order (listed|shuffle|rotate),
-//                  steps[{ kind: run|scan|break, run, name, minutes, card, repeat, pinned }],
+//                  steps[{ kind: run|scan|break|group, run, group, name, minutes, card, repeat, pinned }],
 //                  estimate{ minutes, outline[{ kind, name, minutes, card_label }] } (derived, see Days.estimate) }
+//   step_groups[] { name, notes, steps[] (as a session's, but never kind group) }: steps kept once
+//                and played wherever a session step of kind group names them (Timing.playedSteps)
+//   session_folders[], run_folders[], trial_type_folders[], list_folders[]
+//                { id, name, parent }: one folder tree per library (FOLDERS). Sessions, runs, trial
+//                types and lists each name theirs in a "folder" field ("" for none). Display only.
 //   order[]      session ids, one per visit, in the order each participant does them (static/js/order.js).
 //                While it holds anything, a session's count is how often it appears here, and
 //                Auto-fill books in this order; empty, the counts are the sessions' own.
@@ -83,13 +88,23 @@ const Schema = {
   T0_MODES: [ "last_dummy" , "after_dummies" , "first_pulse" ],
   SHAPES: [ "circle" , "square" , "triangle" , "diamond" , "cross" , "polygon" ],
   COLUMN_TYPES: [ "text" , "image" , "number" ],
-  STEP_KINDS: [ "run" , "scan" , "break" ],
+  STEP_KINDS: [ "run" , "scan" , "break" , "group" ],
   // Repeats: how far a trial type keeps from showing an item again. "study"
   // shows every item once before any repeats, over all of a participant's
   // visits. "none" draws each trial on its own.
   NO_REPEAT: [ "run" , "session" , "study" , "none" ],
   // How a run orders its blocks, and a session its runs, on each visit.
   ARRANGE: [ "listed" , "shuffle" , "rotate" ],
+  // Folders, one tree per library. Each library's items name their folder
+  // in a "folder" field; the key is where the library's folders are kept and
+  // prefix starts their ids. Folders only group things for the eye: they
+  // never change what compiles.
+  FOLDERS: {
+    sessions: { key: "session_folders" , prefix: "sf" },
+    runs: { key: "run_folders" , prefix: "rf" },
+    trial_types: { key: "trial_type_folders" , prefix: "tf" },
+    lists: { key: "list_folders" , prefix: "lf" },
+  },
   BOOKING_STATUSES: [ "planned" , "done" , "cancelled" ],
   // The canonical (SPM-style) double gamma, and the range each slider allows.
   HRF_DEFAULTS: { peak_delay: 6 , peak_dispersion: 1 , undershoot_delay: 16 , undershoot_dispersion: 1 , undershoot_ratio: 6 , span: 32 },
@@ -148,7 +163,7 @@ const Schema = {
     return {
       id: this.uid( "list" ) , name: name || "" ,
       columns: [ this.column( "Text" , "text" ) , this.column( "Image" , "image" , [ "text" ] ) ],
-      items: [],
+      items: [] , folder: "",
     };
   },
   item( values ) {
@@ -167,7 +182,7 @@ const Schema = {
   },
   trialType( name ) {
     return {
-      id: this.uid( "tt" ) , name: name || "" , color: "#4c78a8" , notes: "" ,
+      id: this.uid( "tt" ) , name: name || "" , color: "#4c78a8" , notes: "" , folder: "" ,
       list: "" , filters: [] , order: "shuffle" , balance_by: "" , balance_pct: 50 , no_repeat: "session" ,
       phases: [
         this.phase( "Fixation" , this.jittered( 2 , 6 ) , this.fixation() ),
@@ -187,14 +202,20 @@ const Schema = {
   },
   run( name , trialType ) {
     return {
-      id: this.uid( "run" ) , name: name || "" , notes: "" , tr: 0 , dummy_volumes: -1 , card: null ,
+      id: this.uid( "run" ) , name: name || "" , notes: "" , folder: "" , tr: 0 , dummy_volumes: -1 , card: null ,
       instructions: { enabled: true , layers: [ this.textLayer( "" , 0.05 ) ] },
       lead_in: this.screen( 10 ) , lead_out: this.screen( 10 ) , block_order: "listed" ,
       blocks: [ this.block( trialType ) ],
     };
   },
   step( kind , run ) {
-    return { id: this.uid( "st" ) , kind: kind || "run" , run: run || "" , name: "" , minutes: 5 , card: null , enabled: true , repeat: 1 , pinned: false };
+    return { id: this.uid( "st" ) , kind: kind || "run" , run: run || "" , group: "" , name: "" , minutes: 5 , card: null , enabled: true , repeat: 1 , pinned: false };
+  },
+  // Steps several sessions share (the scanner setup, say), kept once. A
+  // session step of kind "group" plays the group's steps right there, as if
+  // they were written into the session; a group holds no groups.
+  stepGroup( name ) {
+    return { id: this.uid( "sg" ) , name: name || "" , notes: "" , steps: [] };
   },
   session( name , run ) {
     return {
@@ -203,13 +224,17 @@ const Schema = {
       folder: "",
     };
   },
-  // A folder on the Sessions screen. It only groups sessions for the eye:
-  // a session names its folder, and doc.sessions keeps its own order (which
-  // is what the ses- label counts), whatever folder each is in. A folder
-  // names the folder it sits in as its parent ("" for the top level), so
-  // folders nest to any depth.
+  // A folder in one library (a key of FOLDERS). It only groups things for
+  // the eye: an item names its folder, and the library keeps its own order
+  // whatever folder each item is in. (The ses- label counts visits, from
+  // doc.order or the session counts, never folders.) A folder names the
+  // folder it sits in as its parent ("" for the top level), so folders nest
+  // to any depth.
+  folder( library , name , parent ) {
+    return { id: this.uid( this.FOLDERS[ library ].prefix ) , name: name || "" , parent: parent || "" };
+  },
   sessionFolder( name , parent ) {
-    return { id: this.uid( "sf" ) , name: name || "" , parent: parent || "" };
+    return this.folder( "sessions" , name , parent );
   },
   // Someone who comes to the scanner, known only by their BIDS label.
   participant( label ) {
@@ -329,6 +354,18 @@ const Schema = {
       } ) ),
     } );
 
+    // One step of a session (or, with groups false, of a step group).
+    const sessionStep = ( step , groups ) => ( {
+      id: id( step && step.id , "st" ) ,
+      kind: this.STEP_KINDS.includes( step && step.kind ) && ( groups || step.kind !== "group" ) ? step.kind : "break" ,
+      run: str( step && step.run ) , group: str( step && step.group ) , name: str( step && step.name ) ,
+      minutes: num( step && step.minutes , 5 , 0 , 1440 ),
+      card: step && step.kind === "scan" ? cardRef( step.card ) : null,
+      enabled: !( step && step.enabled === false ),
+      repeat: Math.round( num( step && step.repeat , 1 , 1 , 100 ) ),
+      pinned: Boolean( step && step.pinned ),
+    } );
+
     const out = {
       format_version: this.FORMAT_VERSION,
       name: str( doc.name ),
@@ -395,6 +432,7 @@ const Schema = {
         } );
         return {
           id: id( list && list.id , "list" ) , name: str( list && list.name ) , notes: str( list && list.notes ) ,
+          folder: str( list && list.folder ) ,
           columns: columns,
           items: arr( list && list.items ).map( ( item ) => {
             const values = {};
@@ -408,6 +446,7 @@ const Schema = {
       } ),
       trial_types: arr( doc.trial_types ).map( ( tt ) => ( {
         id: id( tt && tt.id , "tt" ) , name: str( tt && tt.name ) , notes: str( tt && tt.notes ) ,
+        folder: str( tt && tt.folder ) ,
         color: this.color( tt && tt.color , "#4c78a8" ) ,
         list: str( tt && tt.list ) ,
         filters: this.filters( tt ) ,
@@ -428,6 +467,7 @@ const Schema = {
       } ) ),
       runs: arr( doc.runs ).map( ( run ) => ( {
         id: id( run && run.id , "run" ) , name: str( run && run.name ) , notes: str( run && run.notes ) ,
+        folder: str( run && run.folder ) ,
         tr: num( run && run.tr , 0 , 0 , 30 ) ,
         dummy_volumes: Math.round( num( run && run.dummy_volumes , -1 , -1 , 1000 ) ) ,
         card: cardRef( run && run.card ) ,
@@ -453,40 +493,39 @@ const Schema = {
         auto_break_minutes: num( session && session.auto_break_minutes , 0 , 0 , 240 ) ,
         run_order: this.ARRANGE.includes( session && session.run_order ) ? session.run_order : "listed" ,
         folder: str( session && session.folder ) ,
-        steps: arr( session && session.steps ).map( ( step ) => ( {
-          id: id( step && step.id , "st" ) ,
-          kind: this.STEP_KINDS.includes( step && step.kind ) ? step.kind : "break" ,
-          run: str( step && step.run ) , name: str( step && step.name ) ,
-          minutes: num( step && step.minutes , 5 , 0 , 1440 ),
-          card: step && step.kind === "scan" ? cardRef( step.card ) : null,
-          enabled: !( step && step.enabled === false ),
-          repeat: Math.round( num( step && step.repeat , 1 , 1 , 100 ) ),
-          pinned: Boolean( step && step.pinned ),
-        } ) ),
+        steps: arr( session && session.steps ).map( ( step ) => sessionStep( step , true ) ),
         estimate: estimate( session && session.estimate ),
       } ) ),
+      // A group's own steps may be runs, scans and breaks, never groups.
+      step_groups: arr( doc.step_groups ).map( ( group ) => ( {
+        id: id( group && group.id , "sg" ) , name: str( group && group.name ) , notes: str( group && group.notes ) ,
+        steps: arr( group && group.steps ).filter( ( step ) => !( step && step.kind === "group" ) ).map( ( step ) => sessionStep( step , false ) ),
+      } ) ),
     };
-    // Folders, each id once; a session whose folder is gone has none. A
-    // folder whose parent is gone, or that would sit inside itself, goes to
-    // the top level.
-    out.session_folders = arr( doc.session_folders ).map( ( f ) => ( { id: id( f && f.id , "sf" ) , name: str( f && f.name ) , parent: str( f && f.parent ) } ) )
-      .filter( ( f , i , all ) => all.findIndex( ( g ) => g.id === f.id ) === i );
-    const folderIds = new Set( out.session_folders.map( ( f ) => f.id ) );
-    const parentOf = new Map( out.session_folders.map( ( f ) => [ f.id , f.parent ] ) );
-    out.session_folders.forEach( ( f ) => {
-      if ( !folderIds.has( f.parent ) ) f.parent = "";
-      parentOf.set( f.id , f.parent );
-      const seen = new Set( [ f.id ] );
-      for ( let up = f.parent ; up ; up = parentOf.get( up ) ) {
-        if ( seen.has( up ) ) {
-          f.parent = "";
-          parentOf.set( f.id , "" );
-          break;
+    // Folders, one tree per library, each id once; an item whose folder is
+    // gone has none. A folder whose parent is gone, or that would sit inside
+    // itself, goes to the top level.
+    Object.keys( this.FOLDERS ).forEach( ( library ) => {
+      const { key , prefix } = this.FOLDERS[ library ];
+      out[ key ] = arr( doc[ key ] ).map( ( f ) => ( { id: id( f && f.id , prefix ) , name: str( f && f.name ) , parent: str( f && f.parent ) } ) )
+        .filter( ( f , i , all ) => all.findIndex( ( g ) => g.id === f.id ) === i );
+      const folderIds = new Set( out[ key ].map( ( f ) => f.id ) );
+      const parentOf = new Map( out[ key ].map( ( f ) => [ f.id , f.parent ] ) );
+      out[ key ].forEach( ( f ) => {
+        if ( !folderIds.has( f.parent ) ) f.parent = "";
+        parentOf.set( f.id , f.parent );
+        const seen = new Set( [ f.id ] );
+        for ( let up = f.parent ; up ; up = parentOf.get( up ) ) {
+          if ( seen.has( up ) ) {
+            f.parent = "";
+            parentOf.set( f.id , "" );
+            break;
+          }
+          seen.add( up );
         }
-        seen.add( up );
-      }
+      } );
+      out[ library ].forEach( ( item ) => { if ( !folderIds.has( item.folder ) ) item.folder = ""; } );
     } );
-    out.sessions.forEach( ( s ) => { if ( !folderIds.has( s.folder ) ) s.folder = ""; } );
     // The visit order keeps only sessions that still exist; while it holds
     // anything, it is what the counts are.
     const sessionIds = new Set( out.sessions.map( ( s ) => s.id ) );

@@ -110,8 +110,14 @@ const Validate = {
 
     doc.sessions.forEach( ( session ) => {
       const name = named( session , "sessions.unnamed" );
-      Timing.activeSteps( session ).forEach( ( step ) => {
+      Timing.activeSteps( session , doc ).forEach( ( step ) => {
         if ( step.kind === "run" && !doc.runs.some( ( r ) => r.id === step.run ) ) say( "error" , "sessions" , session.id , "session_run_gone" , { session: name } );
+      } );
+      session.steps.forEach( ( step ) => {
+        if ( step.kind !== "group" || step.enabled === false ) return;
+        const group = doc.step_groups.find( ( g ) => g.id === step.group );
+        if ( !group ) say( "error" , "sessions" , session.id , "session_group_gone" , { session: name } );
+        else if ( !group.steps.length ) say( "warning" , "sessions" , session.id , "session_group_empty" , { session: name , group: group.name || I18n.get( "sessions.unnamed_group" ) } );
       } );
       // Lists drawn from without repeats within a session: enough items? A
       // list is checked against the items its trial types can draw between
@@ -119,7 +125,7 @@ const Validate = {
       const need = {};
       const drawable = {};
       const ownNeed = {};
-      Timing.playedSteps( session ).filter( ( s ) => s.kind === "run" ).forEach( ( step , played ) => {
+      Timing.playedSteps( session , doc ).filter( ( s ) => s.kind === "run" ).forEach( ( step , played ) => {
         const run = doc.runs.find( ( r ) => r.id === step.run );
         if ( !run ) return;
         const counts = Timing.run( doc , run ).counts;
@@ -234,9 +240,13 @@ const Validate = {
       doc.runs.filter( ( run ) => run.blocks.some( ( b ) => b.mix.some( ( m ) => m.trial_type === id ) ) ).forEach( ( run ) => found.push( run.name || I18n.get( "runs.unnamed" ) ) );
     } else if ( kind === "run" ) {
       doc.sessions.filter( ( s ) => s.steps.some( ( step ) => step.kind === "run" && step.run === id ) ).forEach( ( s ) => found.push( s.name || I18n.get( "sessions.unnamed" ) ) );
+      doc.step_groups.filter( ( g ) => g.steps.some( ( step ) => step.kind === "run" && step.run === id ) ).forEach( ( g ) => found.push( g.name || I18n.get( "sessions.unnamed_group" ) ) );
+    } else if ( kind === "step_group" ) {
+      doc.sessions.filter( ( s ) => s.steps.some( ( step ) => step.kind === "group" && step.group === id ) ).forEach( ( s ) => found.push( s.name || I18n.get( "sessions.unnamed" ) ) );
     } else if ( kind === "scanner" ) {
       doc.runs.filter( ( run ) => run.card && run.card.id === id ).forEach( ( run ) => found.push( run.name || I18n.get( "runs.unnamed" ) ) );
       doc.sessions.filter( ( s ) => s.steps.some( ( step ) => step.kind === "scan" && step.card && step.card.id === id ) ).forEach( ( s ) => found.push( s.name || I18n.get( "sessions.unnamed" ) ) );
+      doc.step_groups.filter( ( g ) => g.steps.some( ( step ) => step.kind === "scan" && step.card && step.card.id === id ) ).forEach( ( g ) => found.push( g.name || I18n.get( "sessions.unnamed_group" ) ) );
     } else if ( kind === "media" ) {
       doc.lists.forEach( ( list ) => {
         const n = list.items.filter( ( item ) => Object.values( item.values ).includes( id ) ).length;

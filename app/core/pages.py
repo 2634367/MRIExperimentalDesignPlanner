@@ -24,7 +24,7 @@ TOP_SCREENS = frozenset({
 
 # Screens of one experiment: /<slug>/<screen>[/<item>].
 DOC_SCREENS = frozenset({
-    "overview", "prompts", "pictures", "trials", "runs", "sessions", "order", "days", "results", "hrf", "report", "builder", "settings",
+    "outline", "overview", "prompts", "pictures", "trials", "runs", "sessions", "order", "days", "results", "hrf", "report", "builder", "settings",
 })
 
 # First path parts an experiment slug can never be, because something else

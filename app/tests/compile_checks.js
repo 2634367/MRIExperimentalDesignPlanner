@@ -484,7 +484,7 @@ run( `
   var runC = Object.assign( JSON.parse( JSON.stringify( r2.runs[ 0 ] ) ) , { id: "run_c" , name: "C" } );
   r2.runs.push( runB , runC );
   rses2.steps = [ Schema.step( "scan" ) , Schema.step( "run" , runA.id ) , Schema.step( "run" , runB.id ) , Object.assign( Schema.step( "run" , runC.id ) , { pinned: true } ) ];
-  var stepNames = ( mode , seed , occ ) => { rses2.run_order = mode; return Compile.visitSteps( rses2 , Compile.rng( seed ) , occ ).map( ( st ) => st.kind === "run" ? r2.runs.find( ( r ) => r.id === st.run ).name : st.kind ).join(); };
+  var stepNames = ( mode , seed , occ ) => { rses2.run_order = mode; return Compile.visitSteps( r2 , rses2 , Compile.rng( seed ) , occ ).map( ( st ) => st.kind === "run" ? r2.runs.find( ( r ) => r.id === st.run ).name : st.kind ).join(); };
 ` );
 check( "runs play as listed by default" , run( "stepNames( 'listed' , 1 , 0 )" ) === "scan,R,B,C" );
 check( "rotated runs alternate across visits, scans and pinned runs stay" , run( "stepNames( 'rotate' , 1 , 0 ) + '|' + stepNames( 'rotate' , 1 , 1 )" ) === "scan,R,B,C|scan,B,R,C" );
@@ -599,6 +599,97 @@ check( "a figure keeps existing trial types once, in order" , run( "JSON.stringi
 check( "a figure can hide its color key" , run( "Schema.normalise( { figures: [ { color_key: false } ] } ).figures[ 0 ].color_key === false" ) );
 check( "a document without figures has none" , run( "Schema.normalise( {} ).figures.length === 0" ) );
 
+// Step groups: a group step plays exactly as its steps written in place.
+check( "a step group plays the same as its steps written into the session" , run( `( () => {
+  var inline = Schema.normalise( JSON.parse( JSON.stringify( doc ) ) );
+  var grouped = Schema.normalise( JSON.parse( JSON.stringify( doc ) ) );
+  var group = Schema.stepGroup( 'Setup' );
+  grouped.step_groups.push( group );
+  var touched = 0;
+  grouped.sessions.forEach( ( s ) => {
+    if ( s.steps.length < 3 ) return;
+    // Everything but the last step goes in the group: runs, scans, breaks.
+    if ( !touched ) group.steps = JSON.parse( JSON.stringify( s.steps.slice( 0 , -1 ) ) );
+    if ( JSON.stringify( s.steps.slice( 0 , -1 ) ) !== JSON.stringify( group.steps ) ) return;
+    s.steps.splice( 0 , s.steps.length - 1 , Object.assign( Schema.step( 'group' ) , { group: group.id } ) );
+    touched += 1;
+  } );
+  grouped = Schema.normalise( grouped );
+  if ( !touched ) return false;
+  var bare = ( plans ) => JSON.stringify( plans.map( ( p ) => Object.assign( {} , p , { created: "" } ) ) );
+  return inline.sessions.every( ( s ) => {
+    var g = grouped.sessions.find( ( x ) => x.id === s.id );
+    var a = Compile.sessionPlans( inline , X , s.id , { seed: 7 } );
+    var b = Compile.sessionPlans( grouped , X , s.id , { seed: 7 } );
+    return bare( a ) === bare( b ) && Timing.session( inline , s ).seconds.mean === Timing.session( grouped , g ).seconds.mean;
+  } );
+} )()` ) );
+check( "a group repeated plays all its steps, then all again" , run( `( () => {
+  var d = Schema.normalise( { step_groups: [ { id: 'sg_a' , steps: [ { id: 'x' , kind: 'break' , minutes: 1 } , { id: 'y' , kind: 'scan' , minutes: 2 , repeat: 2 } ] } ] ,
+    sessions: [ { id: 's' , steps: [ { id: 'g' , kind: 'group' , group: 'sg_a' , repeat: 2 } , { id: 'gone' , kind: 'group' , group: 'sg_gone' } , { id: 'off' , kind: 'group' , group: 'sg_a' , enabled: false } ] } ] } );
+  return Timing.playedSteps( d.sessions[ 0 ] , d ).map( ( st ) => st.id ).join() === 'x,y,y,x,y,y' && Timing.session( d , d.sessions[ 0 ] ).seconds.mean === 600;
+} )()` ) );
+check( "a group holds no groups" , run( "Schema.normalise( { step_groups: [ { steps: [ { kind: 'group' , group: 'sg_x' } , { kind: 'scan' } ] } ] } ).step_groups[ 0 ].steps.map( ( s ) => s.kind ).join() === 'scan'" ) );
+check( "a missing or empty group is flagged" , run( `( () => {
+  var d = Schema.normalise( { step_groups: [ { id: 'sg_e' , name: 'E' } ] , sessions: [ { id: 's' , name: 'S' , steps: [ { kind: 'group' , group: 'sg_e' } , { kind: 'group' , group: 'sg_gone' } ] } ] } );
+  var codes = Validate.check( d ).map( ( p ) => p.text.replace( 'problems.' , '' ) );
+  return codes.includes( 'session_group_gone' ) && codes.includes( 'session_group_empty' ) && Validate.usages( d , 'step_group' , 'sg_e' ).join() === 'S';
+} )()` ) );
+
+// The Outline's participant view: the run order of every visit, drawn
+// without trials, matches the plans the study compiles.
+check( "visitRuns lists the runs each visit compiles, in order" , run( `( () => {
+  var d = Schema.normalise( JSON.parse( JSON.stringify( doc ) ) );
+  d.sessions.forEach( ( s ) => { s.run_order = 'shuffle'; } );
+  var options = { seed: 11 , participant: '' };
+  var drawn = Compile.study( d , X , options );
+  var listed = Compile.visitRuns( d , options );
+  return drawn.length === listed.length && drawn.length > 0 && drawn.every( ( v , i ) => v.plans.map( ( p ) => p.run.id ).join() === listed[ i ].runs.map( ( r ) => r.id ).join() );
+} )()` ) );
+
+// Folders (static/js/foldertree.js): display only, one tree per library.
+check( "runs, trial types and lists keep their folders" , run( `( () => {
+  var f = Schema.normalise( { run_folders: [ { id: 'rf_a' , name: 'Aim 1' } ] , trial_type_folders: [ { id: 'tf_a' , name: 'Q' } , { id: 'tf_b' , parent: 'tf_a' } ] , list_folders: [ { id: 'lf_a' } ] ,
+    runs: [ { id: 'r1' , folder: 'rf_a' } , { id: 'r2' , folder: 'tf_a' } ] , trial_types: [ { id: 't1' , folder: 'tf_b' } ] , lists: [ { id: 'l1' , folder: 'lf_a' } , { id: 'l2' , folder: 'lf_gone' } ] } );
+  return f.runs[ 0 ].folder === 'rf_a' && f.runs[ 1 ].folder === '' && f.trial_types[ 0 ].folder === 'tf_b' && f.trial_type_folders[ 1 ].parent === 'tf_a'
+    && f.lists[ 0 ].folder === 'lf_a' && f.lists[ 1 ].folder === '' && f.session_folders.length === 0;
+} )()` ) );
+check( "new runs, trial types and lists are in no folder" , run( "Schema.run( 'r' ).folder === '' && Schema.trialType( 't' ).folder === '' && Schema.list( 'l' ).folder === '' && Schema.folder( 'runs' , 'F' ).id.startsWith( 'rf_' ) && Schema.folder( 'trial_types' ).id.startsWith( 'tf_' ) && Schema.folder( 'lists' ).id.startsWith( 'lf_' )" ) );
+check( "folders of every kind do not change what compiles" , run( `( () => {
+  var plain = Schema.normalise( JSON.parse( JSON.stringify( doc ) ) );
+  var foldered = Schema.normalise( JSON.parse( JSON.stringify( doc ) ) );
+  Object.keys( Schema.FOLDERS ).forEach( ( library ) => {
+    var folder = Schema.folder( library , 'F' );
+    foldered[ Schema.FOLDERS[ library ].key ].push( folder );
+    foldered[ library ].forEach( ( it ) => { it.folder = folder.id; } );
+  } );
+  foldered = Schema.normalise( foldered );
+  var bare = ( plans ) => JSON.stringify( plans.map( ( p ) => Object.assign( {} , p , { created: "" } ) ) );
+  var run0 = plain.runs[ 0 ];
+  var a = Compile.runPlans( plain , X , run0.id , { seed: 7 } );
+  var b = Compile.runPlans( foldered , X , run0.id , { seed: 7 } );
+  return foldered.runs.every( ( r ) => r.folder ) && bare( a ) === bare( b ) && a.length > 0;
+} )()` ) );
+check( "a name prefix becomes a folder only when two names share it" , run( `( () => {
+  var items = [ { id: 'a' , name: 'Q · Arithmetic' } , { id: 'b' , name: 'Q · Category' } , { id: 'c' , name: 'Check · Button' } , { id: 'd' , name: 'Plain' } ];
+  var moves = FolderTree.prefixPlan( items );
+  return moves.length === 2 && moves.every( ( m ) => m.path.join( '/' ) === 'Q' ) && moves[ 0 ].name === 'Arithmetic' && moves[ 1 ].name === 'Category';
+} )()` ) );
+check( "prefixes nest and only spaced separators count" , run( `( () => {
+  var items = [ { id: 'a' , name: 'Aim 3 : Semantic / Story' } , { id: 'b' , name: 'Aim 3 : Semantic / Reading' } , { id: 'c' , name: 'Aim 3 : Calibration' } , { id: 'd' , name: 'A::B' } , { id: 'e' , name: 'A::C' } ];
+  var moves = FolderTree.prefixPlan( items );
+  var by = Object.fromEntries( moves.map( ( m ) => [ m.id , m.path.join( '/' ) + '|' + m.name ] ) );
+  return by.a === 'Aim 3/Semantic|Story' && by.b === 'Aim 3/Semantic|Reading' && by.c === 'Aim 3|Calibration' && !by.d && !by.e;
+} )()` ) );
+check( "a second go makes no folder inside a folder of the same name" , run( `( () => {
+  var items = [ { id: 'a' , name: 'Q · Arithmetic' , folder: 'tf_q' } , { id: 'b' , name: 'Q · Category' , folder: 'tf_q' } ];
+  return FolderTree.prefixPlan( items , [ { id: 'tf_q' , name: 'Q' , parent: '' } ] ).length === 0;
+} )()` ) );
+check( "a shortened name that would clash keeps its whole name" , run( `( () => {
+  var items = [ { id: 'a' , name: 'Q · Arithmetic' } , { id: 'b' , name: 'Q · Category' } , { id: 'c' , name: 'Held-out 1 · Arithmetic' } , { id: 'd' , name: 'Held-out 1 · Emotional' } ];
+  var by = Object.fromEntries( FolderTree.prefixPlan( items ).map( ( m ) => [ m.id , m.path.join( '/' ) + '|' + m.name ] ) );
+  return by.a === 'Q|Q · Arithmetic' && by.b === 'Q|Category' && by.c === 'Held-out 1|Held-out 1 · Arithmetic' && by.d === 'Held-out 1|Emotional';
+} )()` ) );
 // Session folders (static/js/sessions.js): display only.
 check( "an old document has no folders and its sessions none" , run( "var nf = Schema.normalise( { sessions: [ { name: 'a' } ] } ); nf.session_folders.length === 0 && nf.sessions[ 0 ].folder === ''" ) );
 check( "a session keeps its folder" , run( "var sf = Schema.normalise( { session_folders: [ { id: 'sf_a' , name: 'Pilot' } , { id: 'sf_a' , name: 'dup' } ] , sessions: [ { id: 's1' , folder: 'sf_a' } , { id: 's2' , folder: 'sf_gone' } ] } ); sf.session_folders.length === 1 && sf.session_folders[ 0 ].name === 'Pilot' && sf.sessions[ 0 ].folder === 'sf_a'" ) );

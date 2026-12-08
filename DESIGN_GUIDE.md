@@ -24,6 +24,10 @@ Seed                draws every trial of every visit, per participant
 Run plans           concrete trial lists, played by the browser or PsychoPy
 ```
 
+The design screens nest the same way a participant meets them: each **visit** plays one **session**, a session plays steps (runs, other scans, breaks, and step groups), a **run** plays **blocks**, and a block plays **trial types**. The **Outline** screen shows that whole tree, as designed or as one participant's visits, and every name in it opens its own screen.
+
+Sessions, runs, trial types and prompt lists can each be filed in folders ("Aim 1", "Held-out set 1") instead of grouping them with name prefixes. Folders only change how the screens look; they never change what plays or what the results are called. **Folders from name prefixes** turns existing prefixes such as "Q · " or "Aim 1 : " into folders in one step.
+
 Three ideas run through everything:
 
 - **A trial type is a condition.** Anything that differs in cue, task or timing is its own trial type. Anything that differs only in content (which word, which answer) is a column in a prompt list.
@@ -107,7 +111,9 @@ Then read **Length and timeline** (does it fit your scanner booking?) and **Desi
 
 ### 6. Build the sessions
 
-A session is one visit. Add the runs, other scans (structurals, field maps) and breaks in order. Set **Per participant** to how many times each participant does this session, and **Run order** if runs should move between visits.
+A session is one visit. Add the runs, other scans (structurals, field maps) and breaks in order. Set **Visits per participant** to how many times each participant does this session, and **Run order** if runs should move between visits.
+
+Steps that many sessions share, such as the scanner setup, belong in a **step group**: define it once under **Step groups** and add it to each session as one step. A session plays the group's steps right where the group sits, exactly as if they were written there, and a change to the group reaches every session that uses it. **Make step group…** turns steps already in a session into a group and offers to use it in every other session that has the same steps.
 
 ### 7. Put the visits in order (optional)
 
