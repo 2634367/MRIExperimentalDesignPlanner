@@ -501,11 +501,14 @@ const Compile = {
   // -- the study ----------------------------------------------------------------
 
   // The sessions a participant visits, in order: one entry per visit, the
-  // nth being visit n (the ses- label). The design's own sequence is every
-  // session repeated count times; a participant's calendar bookings, matched
-  // by label, put their own session at the visit each was booked as.
+  // nth being visit n (the ses- label). The design's own sequence is the
+  // Order screen's list (doc.order) when it has one, otherwise every session
+  // repeated count times; a participant's calendar bookings, matched by
+  // label, put their own session at the visit each was booked as.
   visitSequence( doc , participant ) {
-    const design = [].concat( ...doc.sessions.map( ( s ) => Array( s.count ).fill( s ) ) );
+    const byId = new Map( doc.sessions.map( ( s ) => [ s.id , s ] ) );
+    const ordered = ( doc.order || [] ).map( ( id ) => byId.get( id ) ).filter( Boolean );
+    const design = ordered.length ? ordered : [].concat( ...doc.sessions.map( ( s ) => Array( s.count ).fill( s ) ) );
     const person = participant ? doc.calendar.participants.find( ( p ) => p.label === participant || p.id === participant ) : null;
     if ( !person ) return design;
     const own = doc.calendar.bookings

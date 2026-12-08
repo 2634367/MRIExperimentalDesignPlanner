@@ -454,6 +454,17 @@ check( "allowed draws each visit on its own" , run( `
   new Set( picks ).size > 1 && Object.values( tally ).some( ( n ) => n !== 15 )
 ` ) );
 
+check( "the Order screen's list is the visit sequence" , run( `
+  var odoc3 = Schema.normalise( JSON.parse( JSON.stringify( sdoc ) ) );
+  var other3 = Schema.session( "Other" , odoc3.runs[ 1 ].id ); other3.steps = [ Schema.step( "run" , odoc3.runs[ 1 ].id ) ];
+  odoc3.sessions.push( other3 );
+  odoc3.order = [ odoc3.sessions[ 0 ].id , other3.id , odoc3.sessions[ 0 ].id ];
+  odoc3 = Schema.normalise( odoc3 );
+  var seq3 = Compile.visitSequence( odoc3 , "" ).map( ( s ) => s.name ).join();
+  var drawn3 = Compile.study( odoc3 , X , { seed: 2 } ).map( ( v ) => v.visit + ":" + v.session.name ).join();
+  seq3 === "C,Other,C" && drawn3 === "1:C,2:Other,3:C"
+` ) );
+
 // Block and run order.
 run( `
   var odoc2 = Schema.normalise( JSON.parse( JSON.stringify( sdoc ) ) );
@@ -606,7 +617,9 @@ check( "folders do not change what a session compiles to" , run( `( () => {
   if ( !last ) return true;
   var a = Compile.sessionPlans( plain , X , last.id , { seed: 7 } );
   var b = Compile.sessionPlans( foldered , X , last.id , { seed: 7 } );
-  return JSON.stringify( a ) === JSON.stringify( b ) && a.length > 0;
+  // When each was made is the one thing allowed to differ.
+  var bare = ( plans ) => JSON.stringify( plans.map( ( p ) => Object.assign( {} , p , { created: "" } ) ) );
+  return bare( a ) === bare( b ) && a.length > 0;
 } )()` ) );
 
 if ( failures.length ) {

@@ -31,8 +31,10 @@ const Draw = {
   copy( seed ) {
     const text = String( seed );
     const done = () => Dom.toast( Ui.t( "draw.copied" ).replace( "{seed}" , text ) , "ok" );
-    if ( navigator.clipboard && navigator.clipboard.writeText ) navigator.clipboard.writeText( text ).then( done ).catch( () => window.prompt( Ui.t( "draw.copy_prompt" ) , text ) );
-    else window.prompt( Ui.t( "draw.copy_prompt" ) , text );
+    // Where the clipboard is refused, the seed is still shown to copy by hand.
+    const show = () => Dom.toast( Ui.t( "draw.copy_prompt" ) + " " + text , "ok" );
+    if ( navigator.clipboard && navigator.clipboard.writeText ) navigator.clipboard.writeText( text ).then( done ).catch( show );
+    else show();
   },
 
   lock( seed ) {

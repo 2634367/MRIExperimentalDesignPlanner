@@ -1982,7 +1982,7 @@ draw:
   dice: "Try another seed"
   copy: "Copy this seed"
   copied: "Seed {seed} copied."
-  copy_prompt: "Copy this seed:"
+  copy_prompt: "The clipboard is not available here. The seed is"
   use_locked: "Back to locked seed"
   lock: "Lock this seed"
   is_locked: "Locked"
