@@ -55,6 +55,7 @@ Every tool POST /mcp offers. Written by scripts/api_docs.sh from the registered 
 | [`create_scanner_card`](#create_scanner_card) | [`POST /api/scanner-cards`](api.md#post-apiscanner-cards) | any key | Add a scanner card |
 | [`duplicate_experiment`](#duplicate_experiment) | [`POST /api/experiments/{experiment_id}/duplicate`](api.md#post-apiexperimentsexperiment_idduplicate) | any key | Duplicate an experiment |
 | [`experiment_action`](#experiment_action) | [`POST /api/experiments/{experiment_id}/action`](api.md#post-apiexperimentsexperiment_idaction) | any key | Make one change to an experiment |
+| [`experiment_outline`](#experiment_outline) | [`GET /api/experiments/{experiment_id}/outline`](api.md#get-apiexperimentsexperiment_idoutline) | any key | An experiment's outline |
 | [`experiment_revision`](#experiment_revision) | [`GET /api/experiments/{experiment_id}/revision`](api.md#get-apiexperimentsexperiment_idrevision) | any key | An experiment's revision |
 | [`files_delete`](#files_delete) | [`POST /api/files/{file_id}/delete`](api.md#post-apifilesfile_iddelete) | any key | Delete a file |
 | [`files_delete_bulk`](#files_delete_bulk) | [`POST /api/bulk/files/delete`](api.md#post-apibulkfilesdelete) | any key | Delete a file, for many at once |
@@ -78,6 +79,7 @@ Every tool POST /mcp offers. Written by scripts/api_docs.sh from the registered 
 | [`list_share_links`](#list_share_links) | [`GET /api/experiments/{experiment_id}/share-links`](api.md#get-apiexperimentsexperiment_idshare-links) | any key | List an experiment's share links |
 | [`list_team`](#list_team) | [`GET /api/team`](api.md#get-apiteam) | any key | List team |
 | [`my_storage`](#my_storage) | [`GET /api/account/storage`](api.md#get-apiaccountstorage) | any key | Your storage |
+| [`patch_experiment`](#patch_experiment) | [`POST /api/experiments/{experiment_id}/patch`](api.md#post-apiexperimentsexperiment_idpatch) | any key | Change part of an experiment |
 | [`psychopy_status`](#psychopy_status) | [`GET /api/psychopy`](api.md#get-apipsychopy) | any key | Can this server run PsychoPy |
 | [`rename_account`](#rename_account) | [`POST /api/account/rename`](api.md#post-apiaccountrename) | any key | Rename your account |
 | [`restore_scanner_card_backup`](#restore_scanner_card_backup) | [`POST /api/scanner-cards/{card_id}/backups/restore`](api.md#post-apiscanner-cardscard_idbackupsrestore) | any key | Put a scanner card back to a backup |
@@ -882,7 +884,7 @@ A copy of an experiment, owned by this account, with its pictures. name is the c
 
 ## experiment_action
 
-One small edit, without sending the whole document. action is <thing>.<verb>: things are list, item, trial, phase, run, block, session, step, folder (a session folder; a session's folder field holds its id, "" for none, and a folder's parent field the id of the folder it sits in, "" for the top level); verbs are add (fields; returns the new id), update (id, fields; only those fields change), delete (id; refused while something uses it) and move (id, position from 0). An item needs list, a phase trial, a block run, a step session: each the parent's id. Also settings.update (section: scanner, display, keys, budget, limits, hrf, jitter, fixation or meta; fields) and experiment.update (fields: name, notes). A new thing needs only the fields you care about; the rest get their defaults. order.set (fields: ids, a list of session ids, one per visit in the order each participant does them) replaces the visit order that Auto-fill books from; while it is not empty each session's count is how often it appears there, and an empty list hands the counts back to the sessions.
+One small edit, without sending the whole document. action is <thing>.<verb>: things are list, item, trial, phase, run, block, session, step, folder (a session folder; a session's folder field holds its id, "" for none, and a folder's parent field the id of the folder it sits in, "" for the top level); verbs are add (fields; returns the new id), update (id, fields; only those fields change), delete (id; refused while something uses it) and move (id, position from 0). An item needs list, a phase trial, a block run, a step session: each the parent's id. Also settings.update (section: scanner, display, keys, budget, limits, hrf, jitter, fixation or meta; fields) and experiment.update (fields: name, notes). A new thing needs only the fields you care about; the rest get their defaults. order.set (fields: ids, a list of session ids, one per visit in the order each participant does them) replaces the visit order that Auto-fill books from; while it is not empty each session's count is how often it appears there, and an empty list hands the counts back to the sessions. With base_revision, refused with 409 if the experiment has changed since; without it, applied to the latest revision.
 
 |  |  |
 |---|---|
@@ -895,6 +897,7 @@ One small edit, without sending the whole document. action is <thing>.<verb>: th
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `action` | string | yes | one of `list.add`, `list.update`, `list.delete`, `list.move`, `item.add`, `item.update`, `item.delete`, `item.move`, `trial.add`, `trial.update`, `trial.delete`, `trial.move`, `phase.add`, `phase.update`, `phase.delete`, `phase.move`, `run.add`, `run.update`, `run.delete`, `run.move`, `block.add`, `block.update`, `block.delete`, `block.move`, `session.add`, `session.update`, `session.delete`, `session.move`, `step.add`, `step.update`, `step.delete`, `step.move`, `folder.add`, `folder.update`, `folder.delete`, `folder.move`, `settings.update`, `experiment.update`, `order.set` | <thing>.<verb>. |
+| `base_revision` | integer | no | at least 1 | The revision the change was made from. Given, a changed experiment refuses it with 409; left out, the action applies to the latest. |
 | `experiment_id` | string | yes |  | The experiment's id, from GET /api/experiments (list_experiments over MCP). |
 | `fields` | object | no |  | The fields to set. |
 | `id` | string | no |  | What to update, delete or move. |
@@ -904,6 +907,22 @@ One small edit, without sending the whole document. action is <thing>.<verb>: th
 | `section` | string | no |  | For settings.update. |
 | `session` | string | no |  | The session, for a step action. |
 | `trial` | string | no |  | The trial type, for a phase action. |
+
+## experiment_outline
+
+Ids and names of what an experiment holds, without the details: sessions (count, folder and steps with their run names), runs (blocks with their trial type names), trial types (notes and phase names), prompt lists (columns and item count), session folders, the visit order and figures, with the revision to send as base_revision. Use the ids with experiment_action or patch_experiment ([id=...] path segments), and get_experiment's sections for the full detail of one part.
+
+|  |  |
+|---|---|
+| Route | [`GET /api/experiments/{experiment_id}/outline`](api.md#get-apiexperimentsexperiment_idoutline) |
+| Read only | yes |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `experiment_id` | string | yes |  | The experiment's id, from GET /api/experiments (list_experiments over MCP). |
 
 ## experiment_revision
 
@@ -1095,7 +1114,7 @@ Reserve room for a file and get where to send it. The bytes do not go through MC
 
 ## get_experiment
 
-One experiment's full design document (doc) and its revision. The doc holds scanner settings, display defaults, the fixation mark, design-wide jitter, the hours budget, media (pictures by sha256), prompt lists (columns + items), trial_types (phases with durations and layers; a layer value written {column} is filled from the trial's prompt item; a duration with inherit set follows doc.jitter), runs (blocks of trial types), sessions (steps, each with a repeat count) and figures (Figure builder grids: trial type ids in panel order and display options).
+One experiment's design document (doc) and its revision; sections limits doc to the keys named. The doc holds scanner settings, display defaults, the fixation mark, design-wide jitter, the hours budget, media (pictures by sha256), prompt lists (columns + items), trial_types (phases with durations and layers; a layer value written {column} is filled from the trial's prompt item; a duration with inherit set follows doc.jitter), runs (blocks of trial types), sessions (steps, each with a repeat count), session_folders, order (session ids, one per visit), figures (Figure builder grids: trial type ids in panel order and display options) and calendar (participants and bookings). Its top-level keys are format_version, name, notes, meta, scanner, display, fixation, jitter, schedule, keys, hrf, budget, limits, media, lists, trial_types, runs, sessions, session_folders, order, figures, calendar. For a small change, experiment_action (one named thing: rename a session, add a step) or patch_experiment (JSON Patch on any path) send only the change. To read part of a big design, experiment_outline gives ids and names, and get_experiment's sections gives only the keys you name.
 
 |  |  |
 |---|---|
@@ -1108,6 +1127,7 @@ One experiment's full design document (doc) and its revision. The doc holds scan
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `experiment_id` | string | yes |  | The experiment's id, from GET /api/experiments (list_experiments over MCP). |
+| `sections` | string | no |  | Comma-separated top-level doc keys, e.g. sessions,runs: doc then holds only those. Left out, the whole doc. |
 
 ## get_published
 
@@ -1286,6 +1306,24 @@ How many bytes your files use, and your quota (0 is no limit).
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 
+## patch_experiment
+
+Change an experiment's design document with JSON Patch (RFC 6902) instead of sending all of it. Each op is {op, path, value} (add, remove, replace, test) or {op, from, path} (move, copy); paths are JSON Pointers into the doc, e.g. /sessions/3/name. A segment written [id=ses_ab12] picks the array element with that id: /sessions/[id=ses_ab12]/name. The ops are applied in order and all or nothing. base_revision works as for a save: refused with 409 (and the current revision) if the experiment has changed since. experiment_outline gives the ids and the revision.
+
+|  |  |
+|---|---|
+| Route | [`POST /api/experiments/{experiment_id}/patch`](api.md#post-apiexperimentsexperiment_idpatch) |
+| Read only | no |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `base_revision` | integer | yes | at least 1 | The revision the change was made from. |
+| `experiment_id` | string | yes |  | The experiment's id, from GET /api/experiments (list_experiments over MCP). |
+| `ops` | array of object | yes |  | JSON Patch operations (RFC 6902), applied in order. |
+
 ## psychopy_status
 
 Whether this server can start PsychoPy runs itself, and why not if it cannot. refresh looks again rather than using the last answer.
@@ -1421,7 +1459,7 @@ Stops a share link working, for good. link_id is from list_share_links.
 
 ## save_experiment
 
-Replace an experiment's design document. Send the whole doc as read, changed, with base_revision set to the revision it came from. Refused with 409 (and the current revision) if it has changed since; read it again and reapply. Anyone with the experiment open in a browser sees the change within a few seconds. Read it with get_experiment.
+Replace an experiment's design document. Send the whole doc as read, changed, with base_revision set to the revision it came from. Refused with 409 (and the current revision) if it has changed since; read it again and reapply. Anyone with the experiment open in a browser sees the change within a few seconds. Read it with get_experiment. For a small change, experiment_action (one named thing: rename a session, add a step) or patch_experiment (JSON Patch on any path) send only the change. To read part of a big design, experiment_outline gives ids and names, and get_experiment's sections gives only the keys you name.
 
 |  |  |
 |---|---|

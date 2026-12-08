@@ -96,9 +96,11 @@ Requests are limited per client address: 1200 per 60 seconds by default (`server
 |---|---|---|
 | `GET /api/experiments` | Key | The list: `id`, `name`, `owner`, `owner_name`, `is_owner`, `editors`, `revision`, `created_at`, `updated_at`, `updated_by_name`. |
 | `POST /api/experiments` | Key | `{doc}`. Answers 201 with the row and `doc`. |
-| `GET /api/experiments/{id}` | Key | The row and `doc`. |
+| `GET /api/experiments/{id}` | Key | The row and `doc`. `?sections=sessions,runs` limits `doc` to those top-level keys. |
+| `GET /api/experiments/{id}/outline` | Key | Ids and names only: sessions (with step run names), runs (with block trial type names), trial types, lists, folders, the visit order, figures, and `revision`. |
 | `GET /api/experiments/{id}/revision` | Key | `{revision, updated_by_name}`. What an open page polls. `updated_by_name` is empty if you made the last save. |
 | `POST /api/experiments/{id}/save` | Key | `{doc, base_revision}`. Answers `{id, revision, updated_at}`, or 409 if it changed since. |
+| `POST /api/experiments/{id}/patch` | Key | `{ops, base_revision}`: JSON Patch on any part of the doc. See [patch_experiment](#patch_experiment). Answers like a save, or 409. |
 | `POST /api/experiments/{id}/action` | Key | One small edit. See [experiment_action](#experiment_action). |
 | `POST /api/experiments/{id}/duplicate` | Key | `{name}`, optional. Answers 201 with the copy. |
 | `POST /api/experiments/{id}/editors` | Key | `{editors: [user ids]}`. Owner only. |
@@ -287,9 +289,11 @@ Any key:
 | `whoami` | none | As `GET /api/me`. |
 | `list_team` | none | `{members}`: id and display name. |
 | `list_experiments` | none | `{experiments}`: rows without the document. |
-| `get_experiment` | `experiment_id` | The row and `doc`. |
-| `save_experiment` | `experiment_id`, `doc`, `base_revision` | `{id, revision, updated_at}`. Send the whole document. Refused if it changed since: read it again and reapply. |
-| `experiment_action` | `experiment_id`, `action`, and see below | `{revision}`, with `id` after an add. |
+| `get_experiment` | `experiment_id`, `sections` (optional) | The row and `doc`. `sections` (`"sessions,runs"`) limits `doc` to those top-level keys: a big design is too large to read whole. |
+| `experiment_outline` | `experiment_id` | Ids and names of every session, run, trial type, list, folder and figure, the visit order, and `revision`. Start here. |
+| `save_experiment` | `experiment_id`, `doc`, `base_revision` | `{id, revision, updated_at}`. Send the whole document. Refused if it changed since: read it again and reapply. For a small change use `patch_experiment` or `experiment_action`. |
+| `patch_experiment` | `experiment_id`, `ops`, `base_revision` | `{id, revision, updated_at}`. Changes part of the doc; see below. |
+| `experiment_action` | `experiment_id`, `action`, `base_revision` (optional), and see below | `{revision}`, with `id` after an add. |
 | `list_scanner_cards` | none | `{cards}`: id, label, role, note and revision, no pages. |
 | `get_scanner_card` | `card_id` | The whole card and its revision. |
 | `create_scanner_card` | `card` | The card. Its id comes from its label. |
@@ -327,7 +331,25 @@ Any key also has `list_my_sessions`, `label_my_session`, `revoke_my_session`, `r
 
 Deliberately missing: making, revoking or deleting keys; your own password, PIN and two-factor; share links; and deleting experiments or scanner cards. Those need a browser session.
 
+### patch_experiment
+
+JSON Patch ([RFC 6902](https://www.rfc-editor.org/rfc/rfc6902)) on the design document, so changing one thing does not mean sending all of it. The same thing is `POST /api/experiments/{id}/patch`.
+
+- Each op is `{op, path, value}` (`add`, `remove`, `replace`, `test`) or `{op, from, path}` (`move`, `copy`).
+- Paths are JSON Pointers into the doc: `/sessions/3/name`, with `~1` for `/` and `~0` for `~` inside a key, and `-` for the end of an array when adding.
+- A segment written `[id=...]` picks the array element with that `id`, so a path need not depend on positions: `/sessions/[id=ses_ab12]/steps/[id=st_x9]/repeat`.
+- The ops apply in order, all or nothing. A failing op is refused with 400 naming its index and path, and nothing is saved.
+- `base_revision` works as for `save_experiment`: 409, with the current `revision`, if the experiment changed since. `experiment_outline` gives the ids and the revision.
+
+The browser saves this way too: each save sends the difference from what the server last stored.
+
+```json
+{"ops": [{"op": "replace", "path": "/sessions/[id=ses_ab12]/name", "value": "C02"}], "base_revision": 41}
+```
+
 ### experiment_action
+
+With `base_revision`, an action is refused with 409 if the experiment changed since, like a save. Without it, it applies to whatever is stored, retrying if another save lands at the same moment.
 
 One small edit, without sending the whole document. The same thing is `POST /api/experiments/{id}/action`, with `action` and the other arguments in the JSON body.
 

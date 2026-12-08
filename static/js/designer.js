@@ -21,6 +21,7 @@ const Designer = {
       this.stale[ screen.name ] = true;
     } );
     Doc.on( ( reason ) => {
+      const address = window.location.pathname;
       Object.keys( this.stale ).forEach( ( name ) => { this.stale[ name ] = true; } );
       this.chrome();
       // A rename moves the address to the new name.
@@ -31,6 +32,9 @@ const Designer = {
         this.followLink();
       }
       this.refresh();
+      // The address now names the new name (here or in the repaint): save at
+      // once, so it never names something the server does not have yet.
+      if ( reason !== "open" && window.location.pathname !== address ) Doc.flush();
     } );
     window.addEventListener( "nav" , async () => {
       await this.followSlug();

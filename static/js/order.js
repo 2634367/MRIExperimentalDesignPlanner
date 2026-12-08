@@ -26,6 +26,34 @@ const Order = {
     return session ? ( session.name || Ui.t( "sessions.unnamed" ) ) : Ui.t( "days.no_session" );
   },
 
+  // A session's run names in console order, consecutive repeats collapsed
+  // ("Q-run A, Q-run A" -> "Q-run A ×2"). Read from the outline Days.estimate
+  // keeps on the session; with none yet, worked out from its steps.
+  runNames( doc , session ) {
+    if ( !session ) return "";
+    const outline = session.estimate && session.estimate.outline;
+    const names = outline && outline.length
+      ? outline.filter( ( o ) => o.kind === "run" ).map( ( o ) => o.name )
+      : Timing.items( doc , session ).filter( ( item ) => item.kind === "run" ).map( ( item ) => ( item.run ? item.run.name : "" ) );
+    const groups = [];
+    names.forEach( ( name ) => {
+      const label = name || Ui.t( "runs.unnamed" );
+      const last = groups[ groups.length - 1 ];
+      if ( last && last.label === label ) last.n += 1;
+      else groups.push( { label: label , n: 1 } );
+    } );
+    return groups.map( ( g ) => ( g.n > 1 ? g.label + " ×" + g.n : g.label ) ).join( ", " );
+  },
+
+  // Put each session's run list on the matching options of a select, as a
+  // tooltip (Ui.select builds options without titles).
+  titleOptions( doc , select ) {
+    Array.from( select.options ).forEach( ( node ) => {
+      const text = this.runNames( doc , doc.sessions.find( ( s ) => s.id === node.value ) );
+      if ( text ) node.title = text;
+    } );
+  },
+
   // Each session's length in minutes, worked out from its steps now rather
   // than read from session.estimate, which is only written on a change.
   lengths( doc ) {
@@ -70,6 +98,7 @@ const Order = {
         pick.appendChild( node );
       } );
       pick.value = this.highlight;
+      this.titleOptions( doc , pick );
       pick.addEventListener( "change" , () => { this.highlight = pick.value; Designer.refresh(); } );
       bar.appendChild( Dom.el( "label" , { class: "small text-body-secondary" , text: Ui.t( "order.filter" ) } ) );
       bar.appendChild( pick );
@@ -137,6 +166,13 @@ const Order = {
       visit.title = Ui.t( "order.move_to" );
       const pick = Ui.select( id , choices , ( value ) => this.edit( Ui.t( "undo.order_changed" ) , ( list ) => { list[ index ] = value; } ) , { small: true , key: "order.session." + index } );
       pick.setAttribute( "aria-label" , Ui.t( "order.col_session" ) );
+      const session = doc.sessions.find( ( s ) => s.id === id );
+      const runs = this.runNames( doc , session );
+      const cell = Dom.el( "td" , { children: [ pick ] } );
+      if ( runs ) {
+        cell.appendChild( Dom.el( "div" , { class: "small text-body-secondary mt-1" , text: runs } ) );
+        row.title = runs;
+      }
       const actions = Dom.el( "td" , { class: "text-end text-nowrap" } );
       if ( editable ) {
         actions.appendChild( Ui.icon( "arrow-up" , Ui.t( "order.up" ) , () => this.move( index , index - 1 ) , { disabled: index === 0 } ) );
@@ -146,7 +182,7 @@ const Order = {
       }
       row.appendChild( handle );
       row.appendChild( Dom.el( "td" , { class: "text-end" , children: [ visit ] } ) );
-      row.appendChild( Dom.el( "td" , { children: [ pick ] } ) );
+      row.appendChild( cell );
       row.appendChild( Dom.el( "td" , { class: "text-end text-nowrap" , text: Ui.t( "order.minutes" ).replace( "{n}" , Math.round( minutes ) ) } ) );
       row.appendChild( Dom.el( "td" , { class: "text-end text-nowrap text-body-secondary" , text: Ui.t( "order.hours" ).replace( "{n}" , this.hours( before ) ) } ) );
       row.appendChild( actions );
@@ -199,6 +235,7 @@ const Order = {
     const pick = Ui.select( wanted , choices , ( value ) => { wanted = value; } , { small: true , key: "order.add_session" } );
     pick.classList.add( "w-auto" );
     pick.setAttribute( "aria-label" , Ui.t( "order.add_session" ) );
+    this.titleOptions( doc , pick );
     const add = Ui.button( Ui.t( "order.add" ) , "plus-lg" , () => this.edit( Ui.t( "undo.order_changed" ) , ( list ) => { list.push( wanted ); } ) , { variant: "btn-outline-primary" , small: true } );
     return Dom.el( "div" , { class: "d-flex flex-wrap gap-2 align-items-center" , children: [ pick , add ] } );
   },

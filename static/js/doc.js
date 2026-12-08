@@ -14,6 +14,16 @@
 // at once rather than at the next save. A half-typed field waits: its text
 // would be lost. If the experiment has gone, a banner says so.
 //
+// A save sends only what changed: Patch.diff against the document as the
+// server last stored it (stored), as JSON Patch to .../patch. A rename is a few
+// hundred bytes, so it also fits in the keepalive request a closing page can
+// still send. When the diff is not much smaller than the document, or the
+// server cannot apply it, the whole document goes as before.
+//
+// Nothing waits for the delay when it matters: a change that moves the
+// address (a rename) is saved at once, and hiding or leaving the page commits
+// the field being typed in and sends what is pending.
+//
 // A share link opens a document read-only: change() refuses, and nothing is
 // ever saved.
 const Doc = {
@@ -27,11 +37,17 @@ const Doc = {
   saveTimer: 0,
   saving: false,
   dirty: false,
+  stored: null,
+  // Set when the page starts to unload: a keepalive request still reaches the
+  // server, but this page sees it fail, and must not send it again.
+  unloading: false,
   conflict: false,
   gone: false,
   followTimer: 0,
   typingIn: null,
   SAVE_DELAY: 700,
+  // Browsers refuse a keepalive request body over 64 KB.
+  KEEPALIVE_MAX: 60000,
   FOLLOW_EVERY: 6000,
 
   on( listener ) {
@@ -57,6 +73,7 @@ const Doc = {
     this.id = row.id;
     this.revision = row.revision;
     this.row = row;
+    this.stored = JSON.parse( JSON.stringify( row.doc ) );
     this.doc = Schema.normalise( row.doc );
     this.readOnly = Boolean( settings.readOnly );
     this.shareCredential = settings.shareCredential || "";
@@ -79,6 +96,7 @@ const Doc = {
   close() {
     this.id = null;
     this.doc = null;
+    this.stored = null;
     this.row = null;
     // Nav.render then moves a design screen's address to the list.
     this.emit( "open" );
@@ -120,6 +138,7 @@ const Doc = {
   },
 
   touch( reason ) {
+    this.unloading = false;
     this.dirty = true;
     this.emit( reason );
     this.scheduleSave();
@@ -138,18 +157,23 @@ const Doc = {
       return;
     }
     if ( !this.dirty ) return;
+    window.clearTimeout( this.saveTimer );
     this.saving = true;
     this.dirty = false;
     const id = this.id;
+    const text = this.snapshot();
+    const sent = JSON.parse( text );
     this.showSaveState( "saving" );
     try {
-      const result = await Api.saveExperiment( id , this.doc , this.revision );
+      const result = await this.send( id , sent , text );
       if ( id === this.id ) {
         this.revision = result.revision;
-        this.row.name = this.doc.name;
+        this.stored = sent;
+        this.row.name = sent.name;
       }
       this.showSaveState( this.dirty ? "pending" : "saved" );
     } catch ( error ) {
+      if ( this.unloading && !error.status ) return;
       this.dirty = true;
       if ( error.status === 409 ) {
         this.setConflict( true );
@@ -164,10 +188,42 @@ const Doc = {
     }
   },
 
+  // The patch when it is worth it, else the whole document. A patch the
+  // server cannot apply (400) is retried as a whole save; a 409 is a conflict
+  // either way. A small patch always goes as keepalive, so it still arrives if
+  // the page is closed or reloaded while it is on its way.
+  async send( id , sent , text ) {
+    let ops = null;
+    try {
+      ops = this.stored ? Patch.diff( this.stored , sent ) : null;
+    } catch ( error ) {
+      ops = null;
+    }
+    if ( ops && ops.length === 0 ) return { revision: this.revision };
+    const body = ops ? JSON.stringify( ops ) : "";
+    if ( ops && body.length * 2 < text.length ) {
+      try {
+        return await Api.patchExperiment( id , ops , this.revision , body.length < this.KEEPALIVE_MAX );
+      } catch ( error ) {
+        if ( error.status !== 400 ) throw error;
+      }
+    }
+    return Api.saveExperiment( id , sent , this.revision );
+  },
+
   // Before leaving the page, or switching experiments.
   async flush() {
     window.clearTimeout( this.saveTimer );
     if ( this.dirty ) await this.save();
+  },
+
+  // The page is being hidden or closed: commit the field being typed in (its
+  // change event runs Doc.change) and send what is pending at once.
+  leaving() {
+    if ( !this.doc || this.readOnly ) return;
+    const active = document.activeElement;
+    if ( active && active !== document.body && typeof active.blur === "function" ) active.blur();
+    this.flush();
   },
 
   showSaveState( state ) {
@@ -200,7 +256,17 @@ const Doc = {
   follow() {
     document.addEventListener( "input" , ( event ) => { this.typingIn = event.target; } );
     document.addEventListener( "change" , () => { this.typingIn = null; } );
-    document.addEventListener( "visibilitychange" , () => { if ( !document.hidden ) this.tick(); } );
+    document.addEventListener( "visibilitychange" , () => {
+      if ( document.hidden ) this.leaving();
+      else this.tick();
+    } );
+    window.addEventListener( "pagehide" , () => {
+      this.unloading = true;
+      this.leaving();
+    } );
+    window.addEventListener( "pageshow" , () => { this.unloading = false; } );
+    // A newer build waits rather than reloading over a save still to go.
+    if ( typeof Fresh !== "undefined" ) Fresh.holdWhile( () => this.dirty || this.saving );
     this.tick();
   },
 
@@ -253,6 +319,7 @@ const Doc = {
   takeTheirs( row , who ) {
     this.revision = row.revision;
     this.row = Object.assign( this.row , row );
+    this.stored = JSON.parse( JSON.stringify( row.doc ) );
     this.doc = Schema.normalise( row.doc );
     Undo.clear();
     this.emit( "remote" );
@@ -282,6 +349,7 @@ const Doc = {
   async keepMine() {
     const row = await Api.getExperiment( this.id );
     this.revision = row.revision;
+    this.stored = JSON.parse( JSON.stringify( row.doc ) );
     this.setConflict( false );
     this.dirty = true;
     await this.save();
@@ -312,9 +380,11 @@ const Doc = {
   },
 };
 
+// A save still in flight counts as unsaved: dirty is cleared when it is sent.
 window.addEventListener( "beforeunload" , ( event ) => {
-  if ( Doc.dirty && !Doc.readOnly ) {
-    Doc.save();
+  Doc.unloading = true;
+  if ( ( Doc.dirty || Doc.saving ) && !Doc.readOnly ) {
+    Doc.leaving();
     event.preventDefault();
   }
 } );

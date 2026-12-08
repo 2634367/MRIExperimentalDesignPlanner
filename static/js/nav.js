@@ -61,9 +61,6 @@ const Nav = {
     toggle.addEventListener( "click" , () => this.toggleSidebar() );
     Dom.show( toggle , true );
 
-    // Any link to a screen's or card's path changes screen without a page
-    // load: the sidebar, and links inside screens (shortcuts-list-change).
-    document.addEventListener( "click" , ( event ) => this.follow( event ) );
     // Moving between screens is not an undo step: Back and Forward already
     // are that, and an undo that only changed the screen would get in the way
     // of undoing what was done on it.
@@ -182,16 +179,24 @@ const Nav = {
     window.dispatchEvent( new Event( "nav" ) );
   },
 
-  // A plain left click on a link to one of this page's addresses.
+  // Whether a link goes to a screen of this page (same origin, an address
+  // handles() knows).
+  linksToScreen( link ) {
+    const url = new URL( link.href , window.location.href );
+    return url.origin === window.location.origin && this.handles( url.pathname );
+  },
+
+  // A plain left click on a link to one of this page's addresses: the
+  // sidebar, and links inside screens.
   onClick( event ) {
     if ( event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ) return;
     const link = event.target instanceof Element ? event.target.closest( "a[href]" ) : null;
     if ( !link || link.target || link.hasAttribute( "download" ) ) return;
     const href = link.getAttribute( "href" );
     if ( href.charAt( 0 ) === "#" ) return;
-    const url = new URL( link.href , window.location.href );
-    if ( url.origin !== window.location.origin || !this.handles( url.pathname ) ) return;
+    if ( !this.linksToScreen( link ) ) return;
     event.preventDefault();
+    const url = new URL( link.href , window.location.href );
     this.go( url.pathname + url.hash );
   },
 
@@ -220,19 +225,6 @@ const Nav = {
   refresh() {
     this.offerLinks();
     this.render();
-  },
-
-  // A plain click on a link to a path this page shows. A new tab, a
-  // download, or a path that is not a screen here is left to the browser.
-  follow( event ) {
-    if ( event.defaultPrevented || event.button !== 0 ) return;
-    if ( event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ) return;
-    const link = event.target.closest ? event.target.closest( "a[href^='/']" ) : null;
-    if ( !link || link.target || link.hasAttribute( "download" ) ) return;
-    const path = this.clean( link.getAttribute( "href" ) );
-    if ( !this.find( path ) ) return;
-    event.preventDefault();
-    this.go( path );
   },
 
   // Undo uses this to go back to the screen an action happened on.

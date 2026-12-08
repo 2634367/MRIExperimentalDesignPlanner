@@ -209,6 +209,11 @@ const Scanners = {
     return { label: card.label , role: card.role , note: card.note , pages: card.pages };
   },
 
+  // A card save still on its way: leaving or reloading now would lose it.
+  busy() {
+    return Object.keys( this.saving ).some( ( id ) => this.saving[ id ].busy );
+  },
+
   // One edit to the selected card: fn changes a copy, which is saved, and
   // the change is one undo step.
   edit( label , fn , options ) {
@@ -544,3 +549,11 @@ const Scanners = {
     return wrap;
   },
 };
+
+// Also loaded under Node by the tests, where there is no page.
+if ( typeof window !== "undefined" ) {
+  window.addEventListener( "beforeunload" , ( event ) => {
+    if ( Scanners.busy() ) event.preventDefault();
+  } );
+  if ( typeof Fresh !== "undefined" ) Fresh.holdWhile( () => Scanners.busy() );
+}

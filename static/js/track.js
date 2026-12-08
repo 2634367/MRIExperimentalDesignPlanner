@@ -121,7 +121,7 @@ const Track = {
     // A link to a screen says where it goes; any other href is left out,
     // since a login or invite link is a credential.
     const href = control.getAttribute( "href" );
-    if ( href && typeof Nav !== "undefined" && Nav.find( Nav.clean( href ) ) ) detail.href = href;
+    if ( href && typeof Nav !== "undefined" && Nav.linksToScreen( control ) ) detail.href = href;
     const where = control.closest( "tr" ) ? "row" : "";
     if ( where ) detail.in = where;
     this.event( "click" , { target: this.label( control ) , detail: detail } );

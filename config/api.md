@@ -4001,6 +4001,8 @@ Text, as `text/calendar`.
 | POST | [`/api/experiments/{experiment_id}/media`](#post-apiexperimentsexperiment_idmedia) | Upload a picture | browser session or API key, anyone signed in |
 | POST | [`/api/experiments/{experiment_id}/media/url`](#post-apiexperimentsexperiment_idmediaurl) | Add a picture fetched from a URL | browser session or API key, anyone signed in |
 | GET | [`/api/experiments/{experiment_id}/media/{filename}`](#get-apiexperimentsexperiment_idmediafilename) | Get a picture | browser session or API key, anyone signed in |
+| GET | [`/api/experiments/{experiment_id}/outline`](#get-apiexperimentsexperiment_idoutline) | An experiment's outline | browser session or API key, anyone signed in |
+| POST | [`/api/experiments/{experiment_id}/patch`](#post-apiexperimentsexperiment_idpatch) | Change part of an experiment | browser session or API key, anyone signed in |
 | POST | [`/api/experiments/{experiment_id}/publish`](#post-apiexperimentsexperiment_idpublish) | Publish the experiment's run plans and figures | browser session or API key, anyone signed in |
 | GET | [`/api/experiments/{experiment_id}/published`](#get-apiexperimentsexperiment_idpublished) | What was last published | browser session or API key, anyone signed in |
 | GET | [`/api/experiments/{experiment_id}/published/figures/{name}`](#get-apiexperimentsexperiment_idpublishedfiguresname) | Get a published figure | browser session or API key, anyone signed in |
@@ -4062,7 +4064,7 @@ A new experiment owned by this account. doc needs at least name and format_versi
 
 Read an experiment
 
-One experiment's full design document (doc) and its revision. The doc holds scanner settings, display defaults, the fixation mark, design-wide jitter, the hours budget, media (pictures by sha256), prompt lists (columns + items), trial_types (phases with durations and layers; a layer value written {column} is filled from the trial's prompt item; a duration with inherit set follows doc.jitter), runs (blocks of trial types), sessions (steps, each with a repeat count) and figures (Figure builder grids: trial type ids in panel order and display options).
+One experiment's design document (doc) and its revision; sections limits doc to the keys named. The doc holds scanner settings, display defaults, the fixation mark, design-wide jitter, the hours budget, media (pictures by sha256), prompt lists (columns + items), trial_types (phases with durations and layers; a layer value written {column} is filled from the trial's prompt item; a duration with inherit set follows doc.jitter), runs (blocks of trial types), sessions (steps, each with a repeat count), session_folders, order (session ids, one per visit), figures (Figure builder grids: trial type ids in panel order and display options) and calendar (participants and bookings). Its top-level keys are format_version, name, notes, meta, scanner, display, fixation, jitter, schedule, keys, hrf, budget, limits, media, lists, trial_types, runs, sessions, session_folders, order, figures, calendar.
 
 |  |  |
 |---|---|
@@ -4075,6 +4077,7 @@ One experiment's full design document (doc) and its revision. The doc holds scan
 | Name | In | Type | Required | Limits | Description |
 |---|---|---|---|---|---|
 | `experiment_id` | path | string | yes |  | The experiment's id, from GET /api/experiments (list_experiments over MCP). |
+| `sections` | query | string | no |  | Comma-separated top-level doc keys, e.g. sessions,runs: doc then holds only those. Left out, the whole doc. |
 
 **Reply 200**: Success
 
@@ -4084,7 +4087,7 @@ One experiment's full design document (doc) and its revision. The doc holds scan
 
 Make one change to an experiment
 
-One small edit, without sending the whole document. action is <thing>.<verb>: things are list, item, trial, phase, run, block, session, step, folder (a session folder; a session's folder field holds its id, "" for none, and a folder's parent field the id of the folder it sits in, "" for the top level); verbs are add (fields; returns the new id), update (id, fields; only those fields change), delete (id; refused while something uses it) and move (id, position from 0). An item needs list, a phase trial, a block run, a step session: each the parent's id. Also settings.update (section: scanner, display, keys, budget, limits, hrf, jitter, fixation or meta; fields) and experiment.update (fields: name, notes). A new thing needs only the fields you care about; the rest get their defaults. order.set (fields: ids, a list of session ids, one per visit in the order each participant does them) replaces the visit order that Auto-fill books from; while it is not empty each session's count is how often it appears there, and an empty list hands the counts back to the sessions.
+One small edit, without sending the whole document. action is <thing>.<verb>: things are list, item, trial, phase, run, block, session, step, folder (a session folder; a session's folder field holds its id, "" for none, and a folder's parent field the id of the folder it sits in, "" for the top level); verbs are add (fields; returns the new id), update (id, fields; only those fields change), delete (id; refused while something uses it) and move (id, position from 0). An item needs list, a phase trial, a block run, a step session: each the parent's id. Also settings.update (section: scanner, display, keys, budget, limits, hrf, jitter, fixation or meta; fields) and experiment.update (fields: name, notes). A new thing needs only the fields you care about; the rest get their defaults. order.set (fields: ids, a list of session ids, one per visit in the order each participant does them) replaces the visit order that Auto-fill books from; while it is not empty each session's count is how often it appears there, and an empty list hands the counts back to the sessions. With base_revision, refused with 409 if the experiment has changed since; without it, applied to the latest revision.
 
 |  |  |
 |---|---|
@@ -4103,6 +4106,7 @@ One small edit, without sending the whole document. action is <thing>.<verb>: th
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `action` | string | yes | one of `list.add`, `list.update`, `list.delete`, `list.move`, `item.add`, `item.update`, `item.delete`, `item.move`, `trial.add`, `trial.update`, `trial.delete`, `trial.move`, `phase.add`, `phase.update`, `phase.delete`, `phase.move`, `run.add`, `run.update`, `run.delete`, `run.move`, `block.add`, `block.update`, `block.delete`, `block.move`, `session.add`, `session.update`, `session.delete`, `session.move`, `step.add`, `step.update`, `step.delete`, `step.move`, `folder.add`, `folder.update`, `folder.delete`, `folder.move`, `settings.update`, `experiment.update`, `order.set` | <thing>.<verb>. |
+| `base_revision` | integer | no | at least 1 | The revision the change was made from. Given, a changed experiment refuses it with 409; left out, the action applies to the latest. |
 | `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
 | `fields` | object | no |  | The fields to set. |
 | `id` | string | no |  | What to update, delete or move. |
@@ -4430,6 +4434,62 @@ Get a picture
 **Reply 200**: The picture, in its own image type, with a long private cache: its address is its content.
 
 Raw bytes, as `application/octet-stream`.
+
+### GET /api/experiments/{experiment_id}/outline
+
+An experiment's outline
+
+Ids and names of what an experiment holds, without the details: sessions (count, folder and steps with their run names), runs (blocks with their trial type names), trial types (notes and phase names), prompt lists (columns and item count), session folders, the visit order and figures, with the revision to send as base_revision.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`experiment_outline`](mcp.md#experiment_outline) |
+| Errors | 400, 401, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `experiment_id` | path | string | yes |  | The experiment's id, from GET /api/experiments (list_experiments over MCP). |
+
+**Reply 200**: Success
+
+An empty object.
+
+### POST /api/experiments/{experiment_id}/patch
+
+Change part of an experiment
+
+Change an experiment's design document with JSON Patch (RFC 6902) instead of sending all of it. Each op is {op, path, value} (add, remove, replace, test) or {op, from, path} (move, copy); paths are JSON Pointers into the doc, e.g. /sessions/3/name. A segment written [id=ses_ab12] picks the array element with that id: /sessions/[id=ses_ab12]/name. The ops are applied in order and all or nothing. base_revision works as for a save: refused with 409 (and the current revision) if the experiment has changed since.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`patch_experiment`](mcp.md#patch_experiment) |
+| Errors | 400, 401, 403, 404, 409, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `experiment_id` | path | string | yes |  | The experiment's id, from GET /api/experiments (list_experiments over MCP). |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `base_revision` | integer | yes | at least 1 | The revision the change was made from. |
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `ops` | array of object | yes |  | JSON Patch operations (RFC 6902), applied in order. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `id` | string | yes |  |  |
+| `revision` | integer | yes |  |  |
+| `updated_at` | string (date-time) | yes |  |  |
 
 ### POST /api/experiments/{experiment_id}/publish
 

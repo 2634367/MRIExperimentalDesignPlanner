@@ -169,15 +169,19 @@ def set_order(doc: dict[str, Any], ids: object) -> None:
 
 
 def run_action(store: Store, experiment_id: str, user_id: int, action: object, args: dict[str, Any],
-               save: Callable[..., Experiment] = experiments.save_doc) -> dict[str, Any]:
+               save: Callable[..., Experiment] = experiments.save_doc, base_revision: int | None = None) -> dict[str, Any]:
+    """With base_revision, the action is refused if the experiment has moved on
+    since, like a save; without it, a lost race is retried on the newer doc."""
     for attempt in range(RETRIES):
         experiment = experiments.experiment_for(store, experiment_id, user_id)
+        if base_revision is not None and experiment.revision != base_revision:
+            raise RevisionConflictError(experiment.revision)
         doc = copy.deepcopy(experiment.doc)
         result = apply(doc, action, args)
         try:
             saved = save(store, experiment_id, user_id, doc, experiment.revision)
         except RevisionConflictError:
-            if attempt == RETRIES - 1:
+            if base_revision is not None or attempt == RETRIES - 1:
                 raise
             continue
         return dict(result, revision=saved.revision)

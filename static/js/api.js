@@ -15,6 +15,7 @@ const Api = {
         credentials: "same-origin",
         headers: settings.headers || { "Content-Type": "application/json" },
         body: settings.raw || ( settings.body ? JSON.stringify( settings.body ) : undefined ),
+        keepalive: Boolean( settings.keepalive ),
       } );
     } catch ( networkError ) {
       // Never reached the server, so only the browser can log it. Its own
@@ -240,6 +241,14 @@ const Api = {
   experimentRevision( id )     { return this.request( this.experimentPath( id ) + "/revision" ); },
   saveExperiment( id , doc , baseRevision ) {
     return this.post( this.experimentPath( id ) + "/save" , { doc: doc , base_revision: baseRevision } );
+  },
+  // keepalive: sent so it outlives a closing page (body under 64 KB).
+  patchExperiment( id , ops , baseRevision , keepalive ) {
+    return this.request( this.experimentPath( id ) + "/patch" , {
+      method: "POST",
+      keepalive: Boolean( keepalive ),
+      body: { ops: ops , base_revision: baseRevision , csrf_token: this.csrfToken },
+    } );
   },
   duplicateExperiment( id , name ) { return this.post( this.experimentPath( id ) + "/duplicate" , { name: name } ); },
   setEditors( id , editors )   { return this.post( this.experimentPath( id ) + "/editors" , { editors: editors } ); },

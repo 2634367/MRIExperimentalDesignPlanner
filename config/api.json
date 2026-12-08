@@ -9041,7 +9041,7 @@
     },
     "/api/experiments/{experiment_id}": {
       "get": {
-        "description": "One experiment's full design document (doc) and its revision. The doc holds scanner settings, display defaults, the fixation mark, design-wide jitter, the hours budget, media (pictures by sha256), prompt lists (columns + items), trial_types (phases with durations and layers; a layer value written {column} is filled from the trial's prompt item; a duration with inherit set follows doc.jitter), runs (blocks of trial types), sessions (steps, each with a repeat count) and figures (Figure builder grids: trial type ids in panel order and display options).",
+        "description": "One experiment's design document (doc) and its revision; sections limits doc to the keys named. The doc holds scanner settings, display defaults, the fixation mark, design-wide jitter, the hours budget, media (pictures by sha256), prompt lists (columns + items), trial_types (phases with durations and layers; a layer value written {column} is filled from the trial's prompt item; a duration with inherit set follows doc.jitter), runs (blocks of trial types), sessions (steps, each with a repeat count), session_folders, order (session ids, one per visit), figures (Figure builder grids: trial type ids in panel order and display options) and calendar (participants and bookings). Its top-level keys are format_version, name, notes, meta, scanner, display, fixation, jitter, schedule, keys, hrf, budget, limits, media, lists, trial_types, runs, sessions, session_folders, order, figures, calendar.",
         "operationId": "get_api_experiments_experiment_id",
         "parameters": [
           {
@@ -9049,6 +9049,14 @@
             "in": "path",
             "name": "experiment_id",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated top-level doc keys, e.g. sessions,runs: doc then holds only those. Left out, the whole doc.",
+            "in": "query",
+            "name": "sections",
             "schema": {
               "type": "string"
             }
@@ -9097,7 +9105,7 @@
     },
     "/api/experiments/{experiment_id}/action": {
       "post": {
-        "description": "One small edit, without sending the whole document. action is <thing>.<verb>: things are list, item, trial, phase, run, block, session, step, folder (a session folder; a session's folder field holds its id, \"\" for none, and a folder's parent field the id of the folder it sits in, \"\" for the top level); verbs are add (fields; returns the new id), update (id, fields; only those fields change), delete (id; refused while something uses it) and move (id, position from 0). An item needs list, a phase trial, a block run, a step session: each the parent's id. Also settings.update (section: scanner, display, keys, budget, limits, hrf, jitter, fixation or meta; fields) and experiment.update (fields: name, notes). A new thing needs only the fields you care about; the rest get their defaults. order.set (fields: ids, a list of session ids, one per visit in the order each participant does them) replaces the visit order that Auto-fill books from; while it is not empty each session's count is how often it appears there, and an empty list hands the counts back to the sessions.",
+        "description": "One small edit, without sending the whole document. action is <thing>.<verb>: things are list, item, trial, phase, run, block, session, step, folder (a session folder; a session's folder field holds its id, \"\" for none, and a folder's parent field the id of the folder it sits in, \"\" for the top level); verbs are add (fields; returns the new id), update (id, fields; only those fields change), delete (id; refused while something uses it) and move (id, position from 0). An item needs list, a phase trial, a block run, a step session: each the parent's id. Also settings.update (section: scanner, display, keys, budget, limits, hrf, jitter, fixation or meta; fields) and experiment.update (fields: name, notes). A new thing needs only the fields you care about; the rest get their defaults. order.set (fields: ids, a list of session ids, one per visit in the order each participant does them) replaces the visit order that Auto-fill books from; while it is not empty each session's count is how often it appears there, and an empty list hands the counts back to the sessions. With base_revision, refused with 409 if the experiment has changed since; without it, applied to the latest revision.",
         "operationId": "post_api_experiments_experiment_id_action",
         "parameters": [
           {
@@ -9160,6 +9168,11 @@
                       "order.set"
                     ],
                     "type": "string"
+                  },
+                  "base_revision": {
+                    "description": "The revision the change was made from. Given, a changed experiment refuses it with 409; left out, the action applies to the latest.",
+                    "minimum": 1,
+                    "type": "integer"
                   },
                   "csrf_token": {
                     "description": "From GET /api/me. Browser sessions only.",
@@ -10535,6 +10548,174 @@
           "Experiments"
         ],
         "x-mcp-http": "Picture bytes: MCP messages are JSON."
+      }
+    },
+    "/api/experiments/{experiment_id}/outline": {
+      "get": {
+        "description": "Ids and names of what an experiment holds, without the details: sessions (count, folder and steps with their run names), runs (blocks with their trial type names), trial types (notes and phase names), prompt lists (columns and item count), session folders, the visit order and figures, with the revision to send as base_revision.",
+        "operationId": "get_api_experiments_experiment_id_outline",
+        "parameters": [
+          {
+            "description": "The experiment's id, from GET /api/experiments (list_experiments over MCP).",
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "An experiment's outline",
+        "tags": [
+          "Experiments"
+        ]
+      }
+    },
+    "/api/experiments/{experiment_id}/patch": {
+      "post": {
+        "description": "Change an experiment's design document with JSON Patch (RFC 6902) instead of sending all of it. Each op is {op, path, value} (add, remove, replace, test) or {op, from, path} (move, copy); paths are JSON Pointers into the doc, e.g. /sessions/3/name. A segment written [id=ses_ab12] picks the array element with that id: /sessions/[id=ses_ab12]/name. The ops are applied in order and all or nothing. base_revision works as for a save: refused with 409 (and the current revision) if the experiment has changed since.",
+        "operationId": "post_api_experiments_experiment_id_patch",
+        "parameters": [
+          {
+            "description": "The experiment's id, from GET /api/experiments (list_experiments over MCP).",
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "base_revision": {
+                    "description": "The revision the change was made from.",
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "ops": {
+                    "description": "JSON Patch operations (RFC 6902), applied in order.",
+                    "items": {
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "base_revision",
+                  "ops"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "revision": {
+                      "type": "integer"
+                    },
+                    "updated_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "revision",
+                    "updated_at"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Change part of an experiment",
+        "tags": [
+          "Experiments"
+        ]
       }
     },
     "/api/experiments/{experiment_id}/publish": {

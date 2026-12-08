@@ -19,12 +19,12 @@ import msgspec
 from msgspec import Meta
 from starlette.requests import Request
 
-from app.apidocs import PATH, SESSION_ONLY, Reply, route
+from app.apidocs import PATH, QUERY, SESSION_ONLY, Reply, route
 from app.apidocs import Request as RequestType
 from app.core.db import Store
 from app.core.security import actor_from
 from app.mcp.registry import Call  # feature:mcp
-from app.models import RestoreError, actions, experiments, media, users
+from app.models import RestoreError, actions, experiments, media, patch, users
 from app.models.experiments import (
     BadDocumentError,
     Experiment,
@@ -42,8 +42,17 @@ DOC_GUIDE = (
     "The doc holds scanner settings, display defaults, the fixation mark, design-wide jitter, the hours budget, media "
     "(pictures by sha256), prompt lists (columns + items), trial_types (phases with durations and layers; a layer value "
     "written {column} is filled from the trial's prompt item; a duration with inherit set follows doc.jitter), runs "
-    "(blocks of trial types), sessions (steps, each with a repeat count) and figures (Figure builder grids: trial type ids "
-    "in panel order and display options)."
+    "(blocks of trial types), sessions (steps, each with a repeat count), session_folders, order (session ids, one per "
+    "visit), figures (Figure builder grids: trial type ids in panel order and display options) and calendar "
+    "(participants and bookings). Its top-level keys are " + ", ".join(
+        ("format_version", "name", "notes", "meta", "scanner", "display", "fixation", "jitter", "schedule", "keys", "hrf",
+         "budget", "limits", "media", "lists", "trial_types", "runs", "sessions", "session_folders", "order", "figures",
+         "calendar")) + "."
+)
+SMALL_CHANGES = (
+    "For a small change, experiment_action (one named thing: rename a session, add a step) or patch_experiment (JSON "
+    "Patch on any path) send only the change. To read part of a big design, experiment_outline gives ids and names, "
+    "and get_experiment's sections gives only the keys you name."
 )
 ACTION_GUIDE = (
     "action is <thing>.<verb>: things are list, item, trial, phase, run, block, session, step, folder (a session folder; a session's folder field holds its id, \"\" for none, and a folder's parent field the id of the folder it sits in, \"\" for the top level); verbs are add (fields; "
@@ -110,8 +119,14 @@ class OKReply(Reply):
     ok: bool
 
 
-def experiment_row(store: Store, experiment: Experiment, user_id: int, with_doc: bool = False) -> dict[str, Any]:
-    names = {user.id: user.display_name for user in users.list_users(store)}
+def _names(store: Store) -> dict[int, str]:
+    return {user.id: user.display_name for user in users.list_users(store)}
+
+
+def experiment_row(store: Store, experiment: Experiment, user_id: int, with_doc: bool = False,
+                   names: dict[int, str] | None = None) -> dict[str, Any]:
+    if names is None:
+        names = _names(store)
     row: dict[str, Any] = {
         "id": experiment.id,
         "name": experiment.name,
@@ -138,7 +153,8 @@ def _row_reply(store: Store, experiment: Experiment, user_id: int) -> Experiment
 
 
 def list_rows(store: Store, user_id: int) -> list[dict[str, Any]]:
-    return [experiment_row(store, experiment, user_id) for experiment in experiments.list_for_user(store, user_id)]
+    names = _names(store)
+    return [experiment_row(store, experiment, user_id, names=names) for experiment in experiments.list_for_user(store, user_id)]
 
 
 def revision_row(store: Store, experiment_id: str, user_id: int) -> dict[str, Any]:
@@ -189,19 +205,53 @@ def create_experiment(request: Request, body: CreateExperiment) -> ExperimentDoc
     return _doc_reply(store, created, user_id)
 
 
+class GetExperiment(RequestType):
+    experiment_id: ExperimentID
+    sections: Annotated[str, QUERY, Meta(description="Comma-separated top-level doc keys, e.g. sessions,runs: doc then "
+                                         "holds only those. Left out, the whole doc.")] = ""
+
+
 @route(
     "GET /api/experiments/{experiment_id}", summary="Read an experiment",
-    tag=TAG, errors=(404,),
-    description="One experiment's full design document (doc) and its revision. " + DOC_GUIDE,
+    tag=TAG, errors=(400, 404),
+    description="One experiment's design document (doc) and its revision; sections limits doc to the keys named. " + DOC_GUIDE,
+    mcp_note=SMALL_CHANGES,  # feature:mcp
     mcp="get_experiment", read_only=True,
 )
-def get_experiment(request: Request, body: ExperimentPath) -> ExperimentDoc:
+def get_experiment(request: Request, body: GetExperiment) -> ExperimentDoc:
     store, user_id = get_store(request), _user_id(request)
     try:
         experiment = experiments.experiment_for(store, body.experiment_id, user_id)
     except NoSuchExperimentError:
         raise Refused(404, NO_SUCH) from None
-    return _doc_reply(store, experiment, user_id)
+    reply = _doc_reply(store, experiment, user_id)
+    wanted = [key.strip() for key in body.sections.split(",") if key.strip()]
+    if wanted:
+        unknown = [key for key in wanted if key not in experiment.doc]
+        if unknown:
+            raise Refused(400, f"no section {unknown[0]}; the doc has {', '.join(experiment.doc)}")
+        reply.doc = {key: experiment.doc[key] for key in wanted}
+    return reply
+
+
+@route(
+    "GET /api/experiments/{experiment_id}/outline", summary="An experiment's outline",
+    tag=TAG, errors=(404,),
+    description="Ids and names of what an experiment holds, without the details: sessions (count, folder and steps with "
+    "their run names), runs (blocks with their trial type names), trial types (notes and phase names), prompt lists "
+    "(columns and item count), session folders, the visit order and figures, with the revision to send as "
+    "base_revision.",
+    mcp_note="Use the ids with experiment_action or patch_experiment ([id=...] path segments), and get_experiment's "  # feature:mcp
+    "sections for the full detail of one part.",  # feature:mcp
+    mcp="experiment_outline", read_only=True,
+)
+def get_outline(request: Request, body: ExperimentPath) -> dict[str, Any]:
+    store, user_id = get_store(request), _user_id(request)
+    try:
+        experiment = experiments.experiment_for(store, body.experiment_id, user_id)
+    except NoSuchExperimentError:
+        raise Refused(404, NO_SUCH) from None
+    return outline(experiment)
 
 
 @route(
@@ -230,7 +280,7 @@ class SaveExperiment(RequestType):
     description="Replace an experiment's design document. Send the whole doc as read, changed, with base_revision "
     "set to the revision it came from. Refused with 409 (and the current revision) if it has changed since; read it "
     "again and reapply. Anyone with the experiment open in a browser sees the change within a few seconds.",
-    mcp_note="Read it with get_experiment.",  # feature:mcp
+    mcp_note="Read it with get_experiment. " + SMALL_CHANGES,  # feature:mcp
     mcp="save_experiment",
 )
 def save_experiment(request: Request, body: SaveExperiment) -> SavedReply:
@@ -239,6 +289,36 @@ def save_experiment(request: Request, body: SaveExperiment) -> SavedReply:
     except NoSuchExperimentError:
         raise Refused(404, NO_SUCH) from None
     except BadDocumentError as refusal:
+        raise Refused(400, str(refusal)) from None
+    except RevisionConflictError as stale:
+        raise Refused(409, str(stale), revision=stale.current) from None
+    return SavedReply(id=saved.id, revision=saved.revision, updated_at=saved.updated_at.isoformat())
+
+
+class PatchExperiment(RequestType):
+    experiment_id: ExperimentID
+    ops: Annotated[list[dict[str, Any]], Meta(description="JSON Patch operations (RFC 6902), applied in order.",
+                                              extra={"error": "ops must be a list of operations"})]
+    base_revision: Annotated[int, Meta(ge=1, description="The revision the change was made from.", extra={"error": "base_revision must be a revision number"})]
+
+
+@route(
+    "POST /api/experiments/{experiment_id}/patch", summary="Change part of an experiment",
+    tag=TAG, errors=(400, 404, 409),
+    description="Change an experiment's design document with JSON Patch (RFC 6902) instead of sending all of it. Each "
+    "op is {op, path, value} (add, remove, replace, test) or {op, from, path} (move, copy); paths are JSON Pointers "
+    "into the doc, e.g. /sessions/3/name. A segment written [id=ses_ab12] picks the array element with that id: "
+    "/sessions/[id=ses_ab12]/name. The ops are applied in order and all or nothing. base_revision works as for a "
+    "save: refused with 409 (and the current revision) if the experiment has changed since.",
+    mcp_note="experiment_outline gives the ids and the revision.",  # feature:mcp
+    mcp="patch_experiment",
+)
+def patch_experiment(request: Request, body: PatchExperiment) -> SavedReply:
+    try:
+        saved = patch.patch_experiment(get_store(request), body.experiment_id, _user_id(request), body.ops, body.base_revision)
+    except NoSuchExperimentError:
+        raise Refused(404, NO_SUCH) from None
+    except (patch.BadPatchError, BadDocumentError) as refusal:
         raise Refused(400, str(refusal)) from None
     except RevisionConflictError as stale:
         raise Refused(409, str(stale), revision=stale.current) from None
@@ -347,6 +427,8 @@ class RunAction(RequestType):
     trial: Annotated[str, Meta(description="The trial type, for a phase action.")] | msgspec.UnsetType = msgspec.UNSET
     run: Annotated[str, Meta(description="The run, for a block action.")] | msgspec.UnsetType = msgspec.UNSET
     session: Annotated[str, Meta(description="The session, for a step action.")] | msgspec.UnsetType = msgspec.UNSET
+    base_revision: Annotated[int, Meta(ge=1, description="The revision the change was made from. Given, a changed "
+                                       "experiment refuses it with 409; left out, the action applies to the latest.")] | msgspec.UnsetType = msgspec.UNSET
 
 
 class ActionReply(Reply):
@@ -361,13 +443,15 @@ class ActionReply(Reply):
 @route(
     "POST /api/experiments/{experiment_id}/action", summary="Make one change to an experiment",
     tag=TAG, errors=(404, 409),
-    description="One small edit, without sending the whole document. " + ACTION_GUIDE,
+    description="One small edit, without sending the whole document. " + ACTION_GUIDE + " With base_revision, refused "
+    "with 409 if the experiment has changed since; without it, applied to the latest revision.",
     mcp="experiment_action",
 )
 def run_action(request: Request, body: RunAction) -> ActionReply:
     args = {name: value for name, value in msgspec.structs.asdict(body).items() if value is not msgspec.UNSET}
+    base = args.pop("base_revision", None)
     try:
-        result = actions.run_action(get_store(request), body.experiment_id, _user_id(request), body.action, args)
+        result = actions.run_action(get_store(request), body.experiment_id, _user_id(request), body.action, args, base_revision=base)
     except NoSuchExperimentError:
         raise Refused(404, NO_SUCH) from None
     except (actions.BadActionError, BadDocumentError) as refusal:
@@ -375,3 +459,48 @@ def run_action(request: Request, body: RunAction) -> ActionReply:
     except RevisionConflictError as stale:
         raise Refused(409, f"{stale} -- try again", revision=stale.current) from None
     return msgspec.convert(result, ActionReply)
+
+
+def _named(row: Any, *keys: str) -> dict[str, Any]:
+    return {key: row.get(key) for key in keys if key in row}
+
+
+def outline(experiment: Experiment) -> dict[str, Any]:
+    """The design's skeleton: what each part is called and where it points."""
+    doc = experiment.doc
+
+    def rows(key: str) -> list[dict[str, Any]]:
+        value = doc.get(key)
+        return [row for row in value if isinstance(row, dict)] if isinstance(value, list) else []
+
+    run_names = {run.get("id"): run.get("name", "") for run in rows("runs")}
+    trial_names = {trial.get("id"): trial.get("name", "") for trial in rows("trial_types")}
+
+    def step(row: dict[str, Any]) -> dict[str, Any]:
+        found = _named(row, "id", "kind", "name", "repeat", "enabled")
+        if row.get("run"):
+            found["run_id"] = row["run"]
+            found["run_name"] = run_names.get(row["run"], "")
+        return found
+
+    def block(row: dict[str, Any]) -> dict[str, Any]:
+        mix = [entry for entry in row.get("mix") or [] if isinstance(entry, dict)]
+        return dict(_named(row, "id", "name"), trial_types=[trial_names.get(entry.get("trial_type"), "") for entry in mix])
+
+    return {
+        "id": experiment.id,
+        "name": experiment.name,
+        "revision": experiment.revision,
+        "sessions": [dict(_named(row, "id", "name", "count", "folder"),
+                          steps=[step(item) for item in row.get("steps") or [] if isinstance(item, dict)])
+                     for row in rows("sessions")],
+        "session_folders": [_named(row, "id", "name", "parent") for row in rows("session_folders")],
+        "order": [wanted for wanted in doc.get("order") or [] if isinstance(wanted, str)],
+        "runs": [dict(_named(row, "id", "name"), blocks=[block(item) for item in row.get("blocks") or [] if isinstance(item, dict)])
+                 for row in rows("runs")],
+        "trial_types": [dict(_named(row, "id", "name", "notes", "list"),
+                             phases=[phase.get("name", "") for phase in row.get("phases") or [] if isinstance(phase, dict)])
+                        for row in rows("trial_types")],
+        "lists": [dict(_named(row, "id", "name", "columns"), items=len(row.get("items") or [])) for row in rows("lists")],
+        "figures": [_named(row, "id", "name") for row in rows("figures")],
+    }
