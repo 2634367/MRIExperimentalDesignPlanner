@@ -24,7 +24,6 @@
 .save-saved { background: color-mix(in srgb, var(--bs-success) 18%, transparent); color: var(--bs-success-text-emphasis); }
 .save-pending, .save-saving { background: color-mix(in srgb, var(--bs-secondary) 18%, transparent); color: var(--bs-body-color); }
 .save-error, .save-conflict { background: var(--bs-danger); color: #fff; }
-.problems-badge { min-height: 0; }
 
 /* -- stimulus screens (display.js) ----------------------------------------- */
 .disp-screen {

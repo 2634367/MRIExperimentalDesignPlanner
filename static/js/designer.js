@@ -179,27 +179,17 @@ const Designer = {
       if ( section ) section.hidden = !open;
     } );
     Dom.show( Dom.get( "sidebar-experiment" ) , open );
-    // Scanner cards: last in the Setup section while an experiment is open,
-    // right under the experiment group (so under Experiments) when not.
+    // Scanner cards: in the Setup section, just above Results, while an
+    // experiment is open; right under the experiment group (so under
+    // Experiments) when not.
     const scanners = document.querySelector( '#sidebar-design [data-nav="scanners"]' );
     if ( scanners ) {
-      if ( open ) Dom.get( "sidebar-setup" ).appendChild( scanners );
+      if ( open ) Dom.get( "sidebar-setup" ).insertBefore( scanners , document.querySelector( '#sidebar-setup [data-nav="results"]' ) );
       else Dom.get( "sidebar-experiment" ).after( scanners );
     }
     const name = Dom.get( "sidebar-experiment-name" );
     Dom.text( name , open ? Doc.doc.name || I18n.get( "experiments.untitled" ) : "" );
     name.title = name.textContent;
-    const badge = Dom.get( "problems-badge" );
-    if ( open ) {
-      const problems = Validate.check( Doc.doc );
-      const errors = problems.filter( ( p ) => p.level === "error" ).length;
-      Dom.show( badge , problems.length > 0 );
-      badge.className = "btn btn-sm problems-badge " + ( errors ? "btn-danger" : "btn-warning" );
-      Dom.text( Dom.get( "problems-count" ) , String( problems.length ) );
-      badge.title = I18n.get( "problems.badge_title" );
-    } else {
-      Dom.show( badge , false );
-    }
     Doc.showSaveState( Doc.conflict ? "conflict" : Doc.dirty ? "pending" : "saved" );
   },
 
