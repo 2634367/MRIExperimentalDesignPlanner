@@ -385,7 +385,7 @@ The preview is the download. **SVG** and **PNG** save the whole figure. Figures 
 
 ## Publish
 
-**Locked order** is where the randomness gets decided, once. A participant's whole study (every visit, in order) is drawn from one seed. With **Different order per participant** on (Overview > **Randomization**, the default), each participant's order comes from the seed and their label. **Shuffle** picks the seed, saves it in the design, and publishes it. From then on Publish and the run dialog use that order until you press **Shuffle again**, which asks first. Runs already played keep their own order in their records.
+**Locked order** is where the randomness gets decided, once. A participant's whole study (every visit, in order) is drawn from one seed. With **Different order per participant** on (Scanner & display > **Randomization**, the default), each participant's order comes from the seed and their label. **Shuffle** picks the seed, saves it in the design, and publishes it. From then on Publish and the run dialog use that order until you press **Shuffle again**, which asks first. Runs already played keep their own order in their records.
 
 Pick a **Participant**, then a visit or a run to see its full list, trial by trial. A run played alone and the same run inside a visit come out differently, so both are listed. **Download full list** is a CSV of every part of every run of that participant's study, with onsets in seconds from t0 and the participant, visit and item id of each row. **Download run files** is the PsychoPy bundle for the visit or run you picked.
 

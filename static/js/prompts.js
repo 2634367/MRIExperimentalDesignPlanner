@@ -172,7 +172,7 @@ const Prompts = {
       const swap = ( text ) => String( text ).split( "{" + oldKey + "}" ).join( "{" + key + "}" );
       d.trial_types.filter( ( tt ) => tt.list === l.id ).forEach( ( tt ) => {
         if ( tt.balance_by === oldKey ) tt.balance_by = key;
-        if ( tt.filter.column === oldKey ) tt.filter.column = key;
+        tt.filters.forEach( ( row ) => { if ( row.column === oldKey ) row.column = key; } );
         tt.phases.forEach( ( phase ) => phase.layers.forEach( ( layer ) => {
           if ( layer.kind === "text" ) layer.text = swap( layer.text );
           if ( layer.kind === "image" ) layer.media = swap( layer.media );

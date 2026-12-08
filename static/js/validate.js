@@ -57,8 +57,9 @@ const Validate = {
       if ( list && tt.balance_by && !list.columns.some( ( c ) => c.key === tt.balance_by ) ) {
         say( "error" , "trials" , tt.id , "trial_balance_gone" , { trial: name , column: tt.balance_by } );
       }
-      if ( list && tt.filter.column && !list.columns.some( ( c ) => c.key === tt.filter.column ) ) {
-        say( "error" , "trials" , tt.id , "trial_filter_gone" , { trial: name , column: tt.filter.column } );
+      const gone = list ? tt.filters.find( ( row ) => !list.columns.some( ( c ) => c.key === row.column ) ) : null;
+      if ( gone ) {
+        say( "error" , "trials" , tt.id , "trial_filter_gone" , { trial: name , column: gone.column } );
       } else if ( list && list.items.length && Compile.filtered( tt ) && !Compile.itemsFor( tt , list ).length ) {
         say( "warning" , "trials" , tt.id , "trial_filter_empty" , { trial: name , list: named( list , "lists.unnamed" ) } );
       }

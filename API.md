@@ -505,7 +505,7 @@ A trial type:
 
 ```json
 {"id": "tt_...", "name": "", "notes": "", "color": "#4c78a8",
- "list": "list_...", "filter": {"column": "", "values": []},
+ "list": "list_...", "filters": [{"column": "category", "values": ["Arithmetic"]}],
  "order": "shuffle", "balance_by": "", "balance_pct": 50, "no_repeat": "session",
  "phases": [{"id": "ph_...", "name": "", "duration": {}, "layers": [],
              "response": {"keys": [], "ends_phase": false,
@@ -513,7 +513,7 @@ A trial type:
              "modelled": false}]}
 ```
 
-`order` is `shuffle` or `sequential`. `no_repeat` is `session`, `run` or `none`. A `filter` narrows the list to items whose column holds one of `values`; an empty column means every item. A phase that is `modelled` is one regressor. A phase's `response.correct` is the key it expects, for scoring: `key` alone for one fixed key, or `column` with `map` from each value of that list column to a key (`{"column": "answer", "map": {"yes": "1", "no": "2"}}`). A value with no key, or a key the phase does not record, is not scored.
+`order` is `shuffle` or `sequential`. `no_repeat` is `session`, `run` or `none`. `filters` narrows the list: an item is drawn only if, for every row, its value in that row's `column` is one of the row's `values` (a row with no values lets every item through; no rows means every item). Each row names a different column. An older single `filter` object is still read as one row. A phase that is `modelled` is one regressor. A phase's `response.correct` is the key it expects, for scoring: `key` alone for one fixed key, or `column` with `map` from each value of that list column to a key (`{"column": "answer", "map": {"yes": "1", "no": "2"}}`). A value with no key, or a key the phase does not record, is not scored.
 
 A duration:
 

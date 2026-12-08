@@ -164,14 +164,17 @@ const Compile = {
 
   // Whether a trial type draws only part of its list.
   filtered( tt ) {
-    return Boolean( tt.filter.column && tt.filter.values.length );
+    return tt.filters.some( ( row ) => row.column && row.values.length );
   },
 
-  // The items of its list a trial type may draw: those its filter lets through.
-  itemsFor( tt , list ) {
+  // The items of its list a trial type may draw: those every filter row lets
+  // through (a row with no values picked lets everything through). skip: the
+  // index of a row to leave out, to count what that row's values would add.
+  itemsFor( tt , list , skip ) {
     if ( !list ) return [];
-    if ( !this.filtered( tt ) ) return list.items;
-    return list.items.filter( ( item ) => tt.filter.values.includes( item.values[ tt.filter.column ] == null ? "" : String( item.values[ tt.filter.column ] ) ) );
+    const rows = tt.filters.filter( ( row , i ) => i !== skip && row.column && row.values.length );
+    if ( !rows.length ) return list.items;
+    return list.items.filter( ( item ) => rows.every( ( row ) => row.values.includes( item.values[ row.column ] == null ? "" : String( item.values[ row.column ] ) ) ) );
   },
 
   // What a phase listens for, and the key it expects from this item, if it

@@ -11,6 +11,7 @@ It replaced two older projects that sit beside it, in the `_old-*` folders. They
 Other documents:
 
 - [TUTORIAL.md](TUTORIAL.md) walks a new researcher from an empty experiment to a run.
+- [DESIGN_GUIDE.md](DESIGN_GUIDE.md) explains how to design a study here, where every setting lives, and how the seeded randomization works.
 - [API.md](API.md) covers API keys, HTTP routes, the MCP endpoint, the design document and the run plan format.
 
 ## How it fits together

@@ -70,7 +70,7 @@ const Trials = {
 
     // Where items come from.
     const listOptions = [ [ "" , Ui.t( "trials.no_list" ) ] ].concat( doc.lists.map( ( l ) => [ l.id , l.name || Ui.t( "lists.unnamed" ) ] ) );
-    const fields = [ Ui.field( "trials.list" , Ui.select( tt.list , listOptions , ( v ) => this.edit( Ui.t( "undo.trial_changed" ) , ( t ) => { t.list = v; t.balance_by = ""; t.filter = { column: "" , values: [] }; } ) , { key: "tt.list" } ) , { col: "col-md-4" } ) ];
+    const fields = [ Ui.field( "trials.list" , Ui.select( tt.list , listOptions , ( v ) => this.edit( Ui.t( "undo.trial_changed" ) , ( t ) => { t.list = v; t.balance_by = ""; t.filters = []; } ) , { key: "tt.list" } ) , { col: "col-md-4" } ) ];
     if ( list ) {
       fields.push( Ui.field( "trials.order" , Ui.select( tt.order , [ [ "shuffle" , Ui.t( "trials.order_shuffle" ) ] , [ "sequential" , Ui.t( "trials.order_sequential" ) ] ] , ( v ) => this.edit( Ui.t( "undo.trial_changed" ) , ( t ) => { t.order = v; } ) , { key: "tt.order" } ) , { col: "col-md" } ) );
       // Shuffled draws offer every rule; a list in order only restarts the
@@ -87,7 +87,7 @@ const Trials = {
         }
       }
     }
-    box.appendChild( Ui.section( Ui.t( "trials.prompts_heading" ) , [ Ui.row( fields ) , list ? this.filterRow( tt , list ) : null ] , { fold: "trials.items" } ) );
+    box.appendChild( Ui.section( Ui.t( "trials.prompts_heading" ) , [ Ui.row( fields ) ].concat( list ? this.filterRows( tt , list ) : [] ) , { fold: "trials.items" } ) );
 
     // The trial at a glance, and ways to see it run.
     const span = Timing.trial( doc , tt );
@@ -153,41 +153,68 @@ const Trials = {
     return items.find( ( i ) => i.id === this.previewItems[ tt.id ] ) || items[ 0 ];
   },
 
-  // "Only items where [column] is [values]": a column, then one toggle per
-  // value that column holds in the list.
-  filterRow( tt , list ) {
+  // "Only items where [column] is one of [values]", then any number of "and
+  // where" rows, each on another column. A row's chips are the values its
+  // column holds in the list, counted among the items the other rows let
+  // through. Picking "no filter" / "remove" in a row's select drops it.
+  filterRows( tt , list ) {
     const columns = list.columns.filter( ( c ) => c.type !== "image" );
-    const column = columns.find( ( c ) => c.key === tt.filter.column ) || null;
-    const options = [ [ "" , Ui.t( "trials.filter_all" ) ] ].concat( columns.map( ( c ) => [ c.key , c.label || c.key ] ) );
-    const fields = [ Ui.field( "trials.filter" , Ui.select( column ? column.key : "" , options , ( v ) => this.edit( Ui.t( "undo.trial_changed" ) , ( t ) => {
-      t.filter = { column: v , values: [] };
-    } ) , { key: "tt.filter" } ) , { col: "col-md-4" } ) ];
-    if ( column ) {
-      const values = [];
-      list.items.forEach( ( item ) => {
-        const v = item.values[ column.key ] == null ? "" : String( item.values[ column.key ] );
-        if ( !values.includes( v ) ) values.push( v );
-      } );
-      tt.filter.values.forEach( ( v ) => { if ( !values.includes( v ) ) values.push( v ); } );
-      const wrap = Dom.el( "div" , { class: "chip-row" } );
-      values.forEach( ( v ) => {
-        const on = tt.filter.values.includes( v );
-        const count = list.items.filter( ( item ) => ( item.values[ column.key ] == null ? "" : String( item.values[ column.key ] ) ) === v ).length;
-        const chip = Dom.el( "button" , {
-          class: "btn btn-sm chip " + ( on ? "btn-primary" : "btn-light" ) ,
-          text: ( v === "" ? Ui.t( "trials.filter_blank" ) : v ) + " (" + count + ")" ,
-          attrs: { type: "button" , "aria-pressed": on ? "true" : "false" },
+    const rows = tt.filters.filter( ( row ) => columns.some( ( c ) => c.key === row.column ) );
+    const valueOf = ( item , key ) => ( item.values[ key ] == null ? "" : String( item.values[ key ] ) );
+    const out = [];
+    const shown = rows.length ? rows : [ { column: "" , values: [] } ];
+    shown.forEach( ( row , index ) => {
+      const others = rows.filter( ( r , i ) => i !== index ).map( ( r ) => r.column );
+      const free = columns.filter( ( c ) => !others.includes( c.key ) );
+      const none = Ui.t( index ? "trials.filter_remove" : "trials.filter_all" );
+      const options = [ [ "" , none ] ].concat( free.map( ( c ) => [ c.key , c.label || c.key ] ) );
+      const fields = [ Ui.field( index ? "trials.filter_and" : "trials.filter" , Ui.select( row.column , options , ( v ) => this.edit( Ui.t( "undo.trial_changed" ) , ( t ) => {
+        const kept = t.filters.filter( ( r ) => columns.some( ( c ) => c.key === r.column ) );
+        if ( !v ) kept.splice( index , 1 );
+        else kept[ index ] = { column: v , values: [] };
+        t.filters = kept;
+      } ) , { key: "tt.filter." + index } ) , { col: "col-md-3" } ) ];
+      if ( row.column ) {
+        const column = columns.find( ( c ) => c.key === row.column );
+        const pool = Compile.itemsFor( tt , list , tt.filters.indexOf( row ) );
+        const values = [];
+        list.items.forEach( ( item ) => { const v = valueOf( item , row.column ); if ( !values.includes( v ) ) values.push( v ); } );
+        row.values.forEach( ( v ) => { if ( !values.includes( v ) ) values.push( v ); } );
+        const wrap = Dom.el( "div" , { class: "chip-row" } );
+        values.forEach( ( v ) => {
+          const on = row.values.includes( v );
+          const count = pool.filter( ( item ) => valueOf( item , row.column ) === v ).length;
+          const chip = Dom.el( "button" , {
+            class: "btn btn-sm chip " + ( on ? "btn-primary" : "btn-light" ) ,
+            text: ( v === "" ? Ui.t( "trials.filter_blank" ) : v ) + " (" + count + ")" ,
+            attrs: { type: "button" , "aria-pressed": on ? "true" : "false" },
+          } );
+          chip.disabled = Ui.readOnly();
+          chip.addEventListener( "click" , () => this.edit( Ui.t( "undo.trial_changed" ) , ( t ) => {
+            const target = t.filters.find( ( r ) => r.column === row.column );
+            target.values = on ? target.values.filter( ( x ) => x !== v ) : target.values.concat( [ v ] );
+          } ) );
+          wrap.appendChild( chip );
         } );
-        chip.disabled = Ui.readOnly();
-        chip.addEventListener( "click" , () => this.edit( Ui.t( "undo.trial_changed" ) , ( t ) => {
-          t.filter.values = on ? t.filter.values.filter( ( x ) => x !== v ) : t.filter.values.concat( [ v ] );
-        } ) );
-        wrap.appendChild( chip );
-      } );
-      const drawn = Compile.itemsFor( tt , list ).length;
-      fields.push( Ui.field( "trials.filter_values" , wrap , { col: "col-md" , help: Ui.t( tt.filter.values.length ? "trials.filter_count" : "trials.filter_pick" ).replace( "{count}" , drawn ).replace( "{total}" , list.items.length ) } ) );
+        const source = Ui.t( "trials.filter_source" ).replace( "{list}" , list.name || Ui.t( "lists.unnamed" ) ).replace( "{column}" , column.label || column.key );
+        const help = row.values.length ? source : source + " " + Ui.t( "trials.filter_pick" );
+        fields.push( Ui.field( "trials.filter_values" , wrap , { col: "col-md" , help: help } ) );
+      }
+      out.push( Ui.row( fields , "mt-1" ) );
+    } );
+    const unused = columns.filter( ( c ) => !rows.some( ( r ) => r.column === c.key ) );
+    const footer = [];
+    if ( rows.length && unused.length ) {
+      footer.push( Ui.button( Ui.t( "trials.filter_add" ) , "plus" , () => this.edit( Ui.t( "undo.trial_changed" ) , ( t ) => {
+        t.filters = t.filters.filter( ( r ) => columns.some( ( c ) => c.key === r.column ) ).concat( [ { column: unused[ 0 ].key , values: [] } ] );
+      } ) , { small: true , editOnly: true } ) );
     }
-    return Ui.row( fields , "mt-1" );
+    if ( rows.length ) {
+      const drawn = Compile.itemsFor( tt , list ).length;
+      footer.push( Dom.el( "span" , { class: "form-text ms-2" , text: Ui.t( "trials.filter_count" ).replace( "{count}" , drawn ).replace( "{total}" , list.items.length ) } ) );
+    }
+    if ( footer.length ) out.push( Dom.el( "div" , { class: "mt-2 d-flex align-items-center" , children: footer } ) );
+    return out;
   },
 
   play( tt ) {

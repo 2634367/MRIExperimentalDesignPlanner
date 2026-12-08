@@ -622,6 +622,20 @@ check( "folders do not change what a session compiles to" , run( `( () => {
   return bare( a ) === bare( b ) && a.length > 0;
 } )()` ) );
 
+// Item filters: rows, all of which must match.
+run( `var fdoc = Schema.normalise( { lists: [ { id: "list_f" , columns: [ { key: "cat" } , { key: "set" } ] , items: [
+  { values: { cat: "a" , set: "dev" } } , { values: { cat: "a" , set: "h1" } } , { values: { cat: "b" , set: "dev" } } , { values: { cat: "c" , set: "dev" } } ] } ] ,
+  trial_types: [ { list: "list_f" , filter: { column: "cat" , values: [ "a" ] } } ] } );
+  var flist = fdoc.lists[ 0 ]; var ftt = fdoc.trial_types[ 0 ];` );
+check( "an old single filter becomes one row" , run( "JSON.stringify( ftt.filters ) === JSON.stringify( [ { column: 'cat' , values: [ 'a' ] } ] ) && ftt.filter === undefined" ) );
+check( "an old single filter still draws the same items" , run( "Compile.itemsFor( ftt , flist ).length" ) === 2 );
+check( "filter rows all have to match" , run( "ftt.filters.push( { column: 'set' , values: [ 'dev' ] } ); Compile.itemsFor( ftt , flist ).length" ) === 1 );
+check( "a row's values are any of them" , run( "ftt.filters[ 0 ].values.push( 'b' ); Compile.itemsFor( ftt , flist ).length" ) === 2 );
+check( "a row with no values lets everything through" , run( "ftt.filters[ 1 ].values = []; Compile.itemsFor( ftt , flist ).length" ) === 3 );
+check( "skipping a row counts without it" , run( "ftt.filters[ 1 ].values = [ 'h1' ]; Compile.itemsFor( ftt , flist , 0 ).length" ) === 1 );
+check( "two rows on one column keep the first" , run( "Schema.normalise( { trial_types: [ { filters: [ { column: 'cat' , values: [ 'a' ] } , { column: 'cat' , values: [ 'b' ] } ] } ] } ).trial_types[ 0 ].filters.length" ) === 1 );
+check( "a gone column in any row is an error" , run( "ftt.filters.push( { column: 'gone' , values: [] } ); Validate.check( fdoc ).some( ( p ) => p.text === 'problems.trial_filter_gone' )" ) );
+
 if ( failures.length ) {
   console.log( failures.join( "\n" ) );
   process.exit( 1 );

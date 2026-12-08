@@ -16,7 +16,7 @@
 //   hrf          the double-gamma response every graph models (static/js/hrf.js)
 //   media[]      pictures: { id (sha256), name, ext, w, h, ... }
 //   lists[]      prompt lists: { columns[{ key, label, type }], items[{ id, values{} }] }
-//   trial_types[] { list, filter{ column, values[] }, order, balance_by, no_repeat (run|session|study|none),
+//   trial_types[] { list, filters[{ column, values[] }] (all must match), order, balance_by, no_repeat (run|session|study|none),
 //                  phases[{ duration, layers[], response{ keys, ends_phase, correct }, modelled }] }
 //   runs[]       { tr, dummy_volumes (0 / -1: the scanner's), card, instructions, lead_in, lead_out,
 //                  block_order (listed|shuffle|rotate),
@@ -168,7 +168,7 @@ const Schema = {
   trialType( name ) {
     return {
       id: this.uid( "tt" ) , name: name || "" , color: "#4c78a8" , notes: "" ,
-      list: "" , filter: { column: "" , values: [] } , order: "shuffle" , balance_by: "" , balance_pct: 50 , no_repeat: "session" ,
+      list: "" , filters: [] , order: "shuffle" , balance_by: "" , balance_pct: 50 , no_repeat: "session" ,
       phases: [
         this.phase( "Fixation" , this.jittered( 2 , 6 ) , this.fixation() ),
         this.phase( "Prompt" , this.duration( "fixed" , 4 ) , [ this.textLayer( "{text}" ) ] ),
@@ -410,10 +410,7 @@ const Schema = {
         id: id( tt && tt.id , "tt" ) , name: str( tt && tt.name ) , notes: str( tt && tt.notes ) ,
         color: this.color( tt && tt.color , "#4c78a8" ) ,
         list: str( tt && tt.list ) ,
-        filter: {
-          column: tt && tt.filter && /^[a-z_][a-z0-9_]*$/.test( tt.filter.column ) ? tt.filter.column : "" ,
-          values: arr( tt && tt.filter && tt.filter.values ).map( String ).filter( ( v , i , all ) => all.indexOf( v ) === i ) ,
-        },
+        filters: this.filters( tt ) ,
         order: [ "shuffle" , "sequential" ].includes( tt && tt.order ) ? tt.order : "shuffle" ,
         balance_by: str( tt && tt.balance_by ) ,
         balance_pct: num( tt && tt.balance_pct , 50 , 0 , 100 ) ,
@@ -571,6 +568,17 @@ const Schema = {
   // A saved Figure builder grid.
   figure( name ) {
     return { id: this.uid( "fig" ) , name: name || "" , trial_types: [] , columns: 2 , one_trial: true , trim_lead_in: true , same_scale: true , notes: true , color_key: true , show_calc: true , show_jitter: true };
+  },
+
+  // A trial type's item filter: rows of { column, values }, each on its own
+  // column. A document from before filters had rows carries one "filter".
+  filters( tt ) {
+    const rows = tt && Array.isArray( tt.filters ) ? tt.filters : tt && tt.filter ? [ tt.filter ] : [];
+    const seen = [];
+    return rows.filter( ( row ) => row && /^[a-z_][a-z0-9_]*$/.test( row.column ) && !seen.includes( row.column ) && seen.push( row.column ) ).map( ( row ) => ( {
+      column: row.column ,
+      values: ( Array.isArray( row.values ) ? row.values : [] ).map( String ).filter( ( v , i , all ) => all.indexOf( v ) === i ) ,
+    } ) );
   },
 
   color( value , fallback ) {
