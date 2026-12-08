@@ -245,6 +245,7 @@ const Settings = {
     body.appendChild( Ui.muted( Ui.t( "settings.units_help" ) , "mt-2 mb-0" ) );
     root.appendChild( this.fixation( doc ) );
     root.appendChild( this.jitter( doc ) );
+    root.appendChild( this.randomization( doc ) );
     root.appendChild( Inventory.section( doc ) );
   },
 
@@ -258,6 +259,35 @@ const Settings = {
     Display.preview( box , doc , doc.fixation.layers , null , null , ( sha ) => Doc.mediaUrl( sha ) );
     const right = Dom.el( "div" , { class: "col-xl-4" , children: [ box ] } );
     return Ui.section( Ui.t( "settings.fixation" ) , [ Dom.el( "div" , { class: "row g-3" , children: [ left , right ] } ) ] , { help: Ui.t( "settings.fixation_help" ) } );
+  },
+
+  // Where a participant's order comes from: the seed, whether it differs per
+  // participant, and how many times trial types drawn "not until all are
+  // shown (whole study)" cycle through their items.
+  randomization( doc ) {
+    const parts = [
+      Draw.bar( () => Designer.repaint( this.name ) ),
+      Dom.el( "div" , { class: "mt-2" , children: [ Ui.check( doc.schedule.per_participant , Ui.t( "overview.random_per_participant" ) , ( v ) => Doc.change( Ui.t( "undo.schedule_changed" ) , ( d ) => { d.schedule.per_participant = v; } ) , { key: "sched.perparticipant" } ) ] } ),
+      Ui.muted( Ui.t( "overview.random_per_participant_help" ) ),
+    ];
+    // Shows over one participant's whole visit sequence, per trial type.
+    const shown = {};
+    doc.sessions.forEach( ( session ) => {
+      const counts = Timing.session( doc , session ).counts;
+      Object.keys( counts ).forEach( ( id ) => { shown[ id ] = ( shown[ id ] || 0 ) + counts[ id ] * session.count; } );
+    } );
+    const lines = [];
+    doc.trial_types.filter( ( tt ) => tt.no_repeat === "study" && tt.list ).forEach( ( tt ) => {
+      const list = doc.lists.find( ( l ) => l.id === tt.list );
+      const items = list ? Compile.itemsFor( tt , list ).length : 0;
+      const times = shown[ tt.id ] || 0;
+      if ( !items || !times ) return;
+      const cycles = Math.round( ( times / items ) * 10 ) / 10;
+      lines.push( Ui.t( "overview.random_cycles" ).replace( "{name}" , tt.name || Ui.t( "trials.unnamed" ) ).replace( "{items}" , items ).replace( "{times}" , times ).replace( "{cycles}" , cycles ) );
+    } );
+    if ( lines.length ) lines.forEach( ( text ) => parts.push( Dom.el( "div" , { class: "small" , text: text } ) ) );
+    else parts.push( Ui.muted( Ui.t( "overview.random_no_study" ) , "mb-0" ) );
+    return Ui.section( Ui.t( "overview.random_heading" ) , parts , { help: Ui.t( "overview.random_help" ) } );
   },
 
   // How the design's jittered phases wait, and what that comes to.

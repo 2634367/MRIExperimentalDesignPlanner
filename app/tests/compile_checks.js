@@ -373,7 +373,7 @@ run( `
 ` );
 check( "the same seed draws the same order" , run( "same( drawn( 7 ) ) === same( groups )" ) );
 check( "another seed draws another" , run( "same( drawn( 8 ) ) !== same( groups )" ) );
-check( "each session and each run is on the list" , run( "groups.map( ( g ) => g.kind ).join()" ) === "session,run" );
+check( "each visit and each run is on the list" , run( "groups.map( ( g ) => g.kind ).join()" ) === "visit,run" );
 check( "the list has every trial, counted from 1" , run( "rows.length === groups[ 0 ].plans.reduce( ( n , p ) => n + new Set( p.segments.filter( ( s ) => s.kind === 'phase' ).map( ( s ) => s.trial ) ).size , 0 ) && rows[ 0 ].trial === 1" ) );
 check( "a row's phases add up to the plan's" , run( `
   var plan = groups[ 0 ].plans[ 0 ];
@@ -384,8 +384,105 @@ check( "the full list has every segment and a header" , run( `
   var csv = Compile.scheduleCsv( groups ).trim().split( "\\r\\n" );
   csv[ 0 ].startsWith( "played_as,run,kind" ) && csv.length - 1 === groups.reduce( ( n , g ) => n + g.plans.reduce( ( m , p ) => m + p.segments.filter( ( s ) => s.kind !== "instructions" ).length , 0 ) , 0 )
 ` ) );
-check( "a comma in the list stays one cell" , run( "Compile.scheduleCsv( [ { name: 'a,b' , plans: [ { run: { label: 'r' } , segments: [ { kind: 'phase' , trial_type: 'say \"hi\"' , onset: 0 , duration: 1 } ] } ] } ] ).split( '\\r\\n' )[ 1 ]" ) === '"a,b",r,phase,,,"say ""hi""",,,0,1' );
-check( "a cell cannot run as a formula" , run( "Compile.scheduleCsv( [ { name: '=1+1' , plans: [ { run: { label: 'r' } , segments: [ { kind: 'phase' , onset: -1 , duration: 1 } ] } ] } ] ).split( '\\r\\n' )[ 1 ]" ) === "'=1+1,r,phase,,,,,,-1,1" );
+check( "a comma in the list stays one cell" , run( "Compile.scheduleCsv( [ { name: 'a,b' , plans: [ { run: { label: 'r' } , segments: [ { kind: 'phase' , trial_type: 'say \"hi\"' , onset: 0 , duration: 1 } ] } ] } ] ).split( '\\r\\n' )[ 1 ]" ) === '"a,b",r,phase,,,"say ""hi""",,,0,1,,,' );
+check( "a cell cannot run as a formula" , run( "Compile.scheduleCsv( [ { name: '=1+1' , plans: [ { run: { label: 'r' } , segments: [ { kind: 'phase' , onset: -1 , duration: 1 } ] } ] } ] ).split( '\\r\\n' )[ 1 ]" ) === "'=1+1,r,phase,,,,,,-1,1,,," );
+
+// The study: one seed draws every visit.
+run( `
+  var sdoc = Schema.example( "S" );
+  var slist = Schema.list( "Held" );
+  slist.columns = [ Schema.column( "Text" , "text" , [] ) ];
+  for ( var i = 0; i < 6; i += 1 ) slist.items.push( Schema.item( { text: "held " + i } ) );
+  var big = Schema.list( "Dev" );
+  big.columns = [ Schema.column( "Text" , "text" , [] ) ];
+  for ( var j = 0; j < 40; j += 1 ) big.items.push( Schema.item( { text: "dev " + j } ) );
+  sdoc.lists = [ slist , big ];
+  var held = Schema.trialType( "Held" ); held.list = slist.id; held.no_repeat = "study";
+  var dev = Schema.trialType( "Dev" ); dev.list = big.id; dev.no_repeat = "session";
+  var free = Schema.trialType( "Free" ); free.list = slist.id; free.no_repeat = "none";
+  sdoc.trial_types = [ held , dev , free ];
+  var srun = Schema.run( "R" ); srun.blocks = [ Object.assign( Schema.block() , { mix: [ { trial_type: held.id , count: 1 } , { trial_type: dev.id , count: 3 } ] } ) ];
+  var frun = Schema.run( "F" ); frun.blocks = [ Object.assign( Schema.block() , { mix: [ { trial_type: free.id , count: 1 } ] } ) ];
+  sdoc.runs = [ srun , frun ];
+  var sses = Schema.session( "C" , srun.id ); sses.count = 90; sses.steps = [ Schema.step( "run" , srun.id ) ];
+  sdoc.sessions = [ sses ];
+  sdoc.calendar.participants = [ Schema.participant( "P01" ) , Schema.participant( "P02" ) ];
+  sdoc = Schema.normalise( sdoc );
+  var drawStudy = ( d , seed , who ) => Compile.study( d , X , { seed: seed , participant: who || "" } );
+  var itemsByVisit = ( visits , name ) => visits.map( ( v ) => v.plans.flatMap( ( p ) => p.segments.filter( ( s ) => s.trial_type === name && s.item ) ).map( ( s ) => s.item ) ).map( ( ids ) => Array.from( new Set( ids ) ) );
+  var whole = drawStudy( sdoc , 7 , "P01" );
+  var heldIds = itemsByVisit( whole , "Held" ).map( ( ids ) => ids[ 0 ] );
+  var counts = {}; heldIds.forEach( ( id ) => { counts[ id ] = ( counts[ id ] || 0 ) + 1; } );
+  var json = ( visits ) => JSON.stringify( visits.map( ( v ) => v.plans.map( ( p ) => p.segments ) ) );
+` );
+check( "a study has every visit" , run( "whole.length" ) === 90 );
+check( "the same seed and participant draw the same study" , run( "json( drawStudy( sdoc , 7 , 'P01' ) ) === json( whole )" ) );
+check( "another participant draws another study" , run( "json( drawStudy( sdoc , 7 , 'P02' ) ) !== json( whole )" ) );
+check( "without per-participant orders, participants draw alike" , run( "var same = JSON.parse( JSON.stringify( sdoc ) ); same.schedule.per_participant = false; same = Schema.normalise( same ); json( drawStudy( same , 7 , 'P01' ) ) === json( drawStudy( same , 7 , 'P02' ) )" ) );
+check( "per-participant orders are on unless switched off" , run( "Schema.normalise( {} ).schedule.per_participant === true && Schema.normalise( { schedule: { per_participant: false } } ).schedule.per_participant === false" ) );
+check( "two visits of one session differ" , run( "JSON.stringify( whole[ 0 ].plans[ 0 ].segments.map( ( s ) => [ s.item , s.duration ] ) ) !== JSON.stringify( whole[ 1 ].plans[ 0 ].segments.map( ( s ) => [ s.item , s.duration ] ) )" ) );
+check( "whole study shows every item equally often" , run( "Object.keys( counts ).length === 6 && Object.values( counts ).every( ( n ) => n === 15 )" ) );
+check( "whole study shows each item once per cycle" , run( "var ok = true; for ( var c = 0; c < 15; c += 1 ) ok = ok && new Set( heldIds.slice( c * 6 , c * 6 + 6 ) ).size === 6; ok" ) );
+check( "whole study does not repeat across a cycle's edge" , run( "heldIds.every( ( id , n ) => n === 0 || id !== heldIds[ n - 1 ] )" ) );
+check( "whole study cycling is not a warning" , run( "whole.every( ( v ) => !v.plans[ 0 ].warnings.some( ( w ) => w.kind === 'reused' ) )" ) );
+check( "not within a session spreads items over visits" , run( "var devSeen = itemsByVisit( whole.slice( 0 , 13 ) , 'Dev' ).flat(); new Set( devSeen ).size === Math.min( 40 , devSeen.length )" ) );
+check( "one visit alone is that visit of the study" , run( "JSON.stringify( Compile.sessionPlans( sdoc , X , sses.id , { seed: 7 , participant: 'P01' , visit: 17 } ).map( ( p ) => p.segments ) ) === JSON.stringify( whole[ 16 ].plans.map( ( p ) => p.segments ) )" ) );
+check( "a jitter edit leaves the items alone" , run( `
+  var jit = JSON.parse( JSON.stringify( sdoc ) ); jit.trial_types.forEach( ( tt ) => { tt.phases[ 0 ].duration = Schema.duration( "fixed" , 3 ); } ); jit = Schema.normalise( jit );
+  JSON.stringify( itemsByVisit( drawStudy( jit , 7 , 'P01' ) , 'Held' ) ) === JSON.stringify( itemsByVisit( whole , 'Held' ) )
+` ) );
+check( "other trial types drawing the same items do not cut a cycle short" , run( `
+  var share = Schema.normalise( JSON.parse( JSON.stringify( sdoc ) ) );
+  var heldS = share.trial_types.find( ( t ) => t.name === "Held" );
+  heldS.balance_by = "kind";
+  share.lists[ 0 ].columns.push( Schema.column( "Kind" , "text" , [] ) );
+  share.lists[ 0 ].items.forEach( ( item , n ) => { item.values.kind = n < 2 ? "" : ( n % 2 ? "a" : "b" ); } );
+  var other = Schema.trialType( "Other" ); other.list = share.lists[ 0 ].id; other.no_repeat = "session";
+  share.trial_types.push( other );
+  var orun2 = Schema.run( "O" ); orun2.blocks = [ Object.assign( Schema.block() , { mix: [ { trial_type: other.id , count: 2 } ] } ) ];
+  share.runs.push( orun2 );
+  share.sessions[ 0 ].steps.push( Schema.step( "run" , orun2.id ) );
+  share = Schema.normalise( share );
+  var heldPicks = itemsByVisit( drawStudy( share , 9 , 'P01' ) , 'Held' ).map( ( ids ) => ids[ 0 ] );
+  var t2 = {}; heldPicks.forEach( ( id ) => { t2[ id ] = ( t2[ id ] || 0 ) + 1; } );
+  Object.keys( t2 ).length === 6 && Object.values( t2 ).every( ( n ) => n === 15 )
+` ) );
+check( "allowed draws each visit on its own" , run( `
+  var fdoc2 = JSON.parse( JSON.stringify( sdoc ) ); fdoc2.sessions[ 0 ].steps = [ Schema.step( "run" , frun.id ) ]; fdoc2 = Schema.normalise( fdoc2 );
+  var picks = itemsByVisit( drawStudy( fdoc2 , 3 , 'P01' ) , 'Free' ).map( ( ids ) => ids[ 0 ] );
+  var tally = {}; picks.forEach( ( id ) => { tally[ id ] = ( tally[ id ] || 0 ) + 1; } );
+  new Set( picks ).size > 1 && Object.values( tally ).some( ( n ) => n !== 15 )
+` ) );
+
+// Block and run order.
+run( `
+  var odoc2 = Schema.normalise( JSON.parse( JSON.stringify( sdoc ) ) );
+  var orun = odoc2.runs[ 0 ];
+  var mk = ( name , pinned ) => Object.assign( Schema.block() , { name: name , pinned: pinned , mix: [ { trial_type: odoc2.trial_types[ 1 ].id , count: 1 } ] } );
+  orun.blocks = [ mk( "Rest" , true ) , mk( "A" , false ) , mk( "B" , false ) , mk( "C" , false ) ];
+  var blockNames = ( r , seed , occ ) => Compile.trialSequence( r , Compile.rng( seed ) , occ ).map( ( u ) => u.block.name ).join();
+` );
+check( "blocks play as listed by default" , run( "blockNames( orun , 1 , 0 )" ) === "Rest,A,B,C" );
+check( "shuffled blocks keep a pinned block in place" , run( "orun.block_order = 'shuffle'; var orders = new Set(); for ( var q = 1; q < 40; q += 1 ) orders.add( blockNames( orun , q , 0 ) ); orders.size > 1 && Array.from( orders ).every( ( o ) => o.startsWith( 'Rest,' ) )" ) );
+check( "rotated blocks cycle through every start" , run( "orun.block_order = 'rotate'; [ 0 , 1 , 2 , 3 ].map( ( k ) => blockNames( orun , 1 , k ) ).join( '|' )" ) === "Rest,A,B,C|Rest,B,C,A|Rest,C,A,B|Rest,A,B,C" );
+check( "a block order survives saving" , run( "Schema.normalise( JSON.parse( JSON.stringify( odoc2 ) ) ).runs[ 0 ].block_order === 'rotate' && Schema.normalise( JSON.parse( JSON.stringify( odoc2 ) ) ).runs[ 0 ].blocks[ 0 ].pinned === true" ) );
+run( `
+  var rses2 = Schema.session( "Two" );
+  var r2 = Schema.normalise( JSON.parse( JSON.stringify( sdoc ) ) );
+  var runA = r2.runs[ 0 ] , runB = Object.assign( JSON.parse( JSON.stringify( r2.runs[ 0 ] ) ) , { id: "run_b" , name: "B" } );
+  var runC = Object.assign( JSON.parse( JSON.stringify( r2.runs[ 0 ] ) ) , { id: "run_c" , name: "C" } );
+  r2.runs.push( runB , runC );
+  rses2.steps = [ Schema.step( "scan" ) , Schema.step( "run" , runA.id ) , Schema.step( "run" , runB.id ) , Object.assign( Schema.step( "run" , runC.id ) , { pinned: true } ) ];
+  var stepNames = ( mode , seed , occ ) => { rses2.run_order = mode; return Compile.visitSteps( rses2 , Compile.rng( seed ) , occ ).map( ( st ) => st.kind === "run" ? r2.runs.find( ( r ) => r.id === st.run ).name : st.kind ).join(); };
+` );
+check( "runs play as listed by default" , run( "stepNames( 'listed' , 1 , 0 )" ) === "scan,R,B,C" );
+check( "rotated runs alternate across visits, scans and pinned runs stay" , run( "stepNames( 'rotate' , 1 , 0 ) + '|' + stepNames( 'rotate' , 1 , 1 )" ) === "scan,R,B,C|scan,B,R,C" );
+check( "shuffled runs keep scans and pinned runs in place" , run( "var seenOrders = new Set(); for ( var q = 1; q < 30; q += 1 ) seenOrders.add( stepNames( 'shuffle' , q , 0 ) ); seenOrders.size === 2 && Array.from( seenOrders ).every( ( o ) => o.startsWith( 'scan,' ) && o.endsWith( ',C' ) )" ) );
+check( "a session's run order reaches its plans" , run( `
+  r2.sessions = [ Object.assign( rses2 , { count: 2 , run_order: "rotate" } ) ]; var r2n = Schema.normalise( r2 );
+  var two = Compile.study( r2n , X , { seed: 1 } );
+  two[ 0 ].plans.map( ( p ) => p.run.name ).join() === "R,B,C" && two[ 1 ].plans.map( ( p ) => p.run.name ).join() === "B,R,C"
+` ) );
 
 // What a card keeps.
 run( `

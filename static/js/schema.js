@@ -9,18 +9,20 @@
 //   display      background, text_color, font, text_height, aspect
 //   fixation     layers[]: the one fixation mark, which a "fixation" layer shows
 //   jitter       mode, p, scale, cap_trs: how a jittered phase waits unless it says otherwise
-//   schedule     seed, shuffled_at, shuffled_by: the locked order (seed 0: none yet)
+//   schedule     seed, shuffled_at, shuffled_by, per_participant: the locked order (seed 0: none yet)
 //   keys         quit / advance key names (PsychoPy's names)
 //   budget       hours_available, participants, count_overhead,
 //                sessions_per_week, weeks_available (0: not set)
 //   hrf          the double-gamma response every graph models (static/js/hrf.js)
 //   media[]      pictures: { id (sha256), name, ext, w, h, ... }
 //   lists[]      prompt lists: { columns[{ key, label, type }], items[{ id, values{} }] }
-//   trial_types[] { list, filter{ column, values[] }, order, balance_by, no_repeat,
+//   trial_types[] { list, filter{ column, values[] }, order, balance_by, no_repeat (run|session|study|none),
 //                  phases[{ duration, layers[], response{ keys, ends_phase, correct }, modelled }] }
 //   runs[]       { tr, dummy_volumes (0 / -1: the scanner's), card, instructions, lead_in, lead_out,
-//                  blocks[{ mix[{ trial_type, count }], repeat, order, rest_after }] }
-//   sessions[]   { count, auto_break_minutes, steps[{ kind: run|scan|break, run, name, minutes, card, repeat }],
+//                  block_order (listed|shuffle|rotate),
+//                  blocks[{ mix[{ trial_type, count }], repeat, order, pinned, rest_after }] }
+//   sessions[]   { count, auto_break_minutes, run_order (listed|shuffle|rotate),
+//                  steps[{ kind: run|scan|break, run, name, minutes, card, repeat, pinned }],
 //                  estimate{ minutes, outline[{ kind, name, minutes, card_label }] } (derived, see Days.estimate) }
 //   order[]      session ids, one per visit, in the order each participant does them (static/js/order.js).
 //                While it holds anything, a session's count is how often it appears here, and
@@ -82,6 +84,12 @@ const Schema = {
   SHAPES: [ "circle" , "square" , "triangle" , "diamond" , "cross" , "polygon" ],
   COLUMN_TYPES: [ "text" , "image" , "number" ],
   STEP_KINDS: [ "run" , "scan" , "break" ],
+  // Repeats: how far a trial type keeps from showing an item again. "study"
+  // shows every item once before any repeats, over all of a participant's
+  // visits. "none" draws each trial on its own.
+  NO_REPEAT: [ "run" , "session" , "study" , "none" ],
+  // How a run orders its blocks, and a session its runs, on each visit.
+  ARRANGE: [ "listed" , "shuffle" , "rotate" ],
   BOOKING_STATUSES: [ "planned" , "done" , "cancelled" ],
   // The canonical (SPM-style) double gamma, and the range each slider allows.
   HRF_DEFAULTS: { peak_delay: 6 , peak_dispersion: 1 , undershoot_delay: 16 , undershoot_dispersion: 1 , undershoot_ratio: 6 , span: 32 },
@@ -172,7 +180,7 @@ const Schema = {
   },
   block( trialType ) {
     return {
-      id: this.uid( "b" ) , name: "" , repeat: 1 , order: "shuffle" ,
+      id: this.uid( "b" ) , name: "" , repeat: 1 , order: "shuffle" , pinned: false ,
       mix: trialType ? [ { trial_type: trialType , count: 10 } ] : [] ,
       rest_after: this.screen( 0 ),
     };
@@ -181,16 +189,16 @@ const Schema = {
     return {
       id: this.uid( "run" ) , name: name || "" , notes: "" , tr: 0 , dummy_volumes: -1 , card: null ,
       instructions: { enabled: true , layers: [ this.textLayer( "" , 0.05 ) ] },
-      lead_in: this.screen( 10 ) , lead_out: this.screen( 10 ) ,
+      lead_in: this.screen( 10 ) , lead_out: this.screen( 10 ) , block_order: "listed" ,
       blocks: [ this.block( trialType ) ],
     };
   },
   step( kind , run ) {
-    return { id: this.uid( "st" ) , kind: kind || "run" , run: run || "" , name: "" , minutes: 5 , card: null , enabled: true , repeat: 1 };
+    return { id: this.uid( "st" ) , kind: kind || "run" , run: run || "" , name: "" , minutes: 5 , card: null , enabled: true , repeat: 1 , pinned: false };
   },
   session( name , run ) {
     return {
-      id: this.uid( "ses" ) , name: name || "" , count: 1 , notes: "" , auto_break_minutes: 0 ,
+      id: this.uid( "ses" ) , name: name || "" , count: 1 , notes: "" , auto_break_minutes: 0 , run_order: "listed" ,
       steps: [ Object.assign( this.step( "break" ) , { minutes: 10 } ) , ...( run ? [ this.step( "run" , run ) ] : [] ) ],
       folder: "",
     };
@@ -352,6 +360,8 @@ const Schema = {
         seed: Math.round( num( doc.schedule && doc.schedule.seed , 0 , 0 , 1e9 ) ),
         shuffled_at: str( doc.schedule && doc.schedule.shuffled_at ).slice( 0 , 40 ),
         shuffled_by: str( doc.schedule && doc.schedule.shuffled_by ).slice( 0 , 200 ),
+        // Each participant's order comes from the seed and their label.
+        per_participant: !( doc.schedule && doc.schedule.per_participant === false ),
       },
       keys: {
         quit: keys( doc.keys && doc.keys.quit , [ "escape" ] ),
@@ -407,7 +417,7 @@ const Schema = {
         order: [ "shuffle" , "sequential" ].includes( tt && tt.order ) ? tt.order : "shuffle" ,
         balance_by: str( tt && tt.balance_by ) ,
         balance_pct: num( tt && tt.balance_pct , 50 , 0 , 100 ) ,
-        no_repeat: [ "session" , "run" , "none" ].includes( tt && tt.no_repeat ) ? tt.no_repeat : "session" ,
+        no_repeat: this.NO_REPEAT.includes( tt && tt.no_repeat ) ? tt.no_repeat : "session" ,
         phases: arr( tt && tt.phases ).map( ( ph ) => ( {
           id: id( ph && ph.id , "ph" ) , name: str( ph && ph.name ) ,
           duration: duration( ph && ph.duration ) ,
@@ -430,10 +440,12 @@ const Schema = {
         },
         lead_in: lead( run && run.lead_in , 10 ) ,
         lead_out: lead( run && run.lead_out , 10 ) ,
+        block_order: this.ARRANGE.includes( run && run.block_order ) ? run.block_order : "listed" ,
         blocks: arr( run && run.blocks ).map( ( block ) => ( {
           id: id( block && block.id , "b" ) , name: str( block && block.name ) ,
           repeat: Math.round( num( block && block.repeat , 1 , 1 , 1000 ) ) ,
           order: [ "shuffle" , "fixed" , "alternate" ].includes( block && block.order ) ? block.order : "shuffle" ,
+          pinned: Boolean( block && block.pinned ) ,
           mix: arr( block && block.mix ).map( ( m ) => ( { trial_type: str( m && m.trial_type ) , count: Math.round( num( m && m.count , 1 , 0 , 10000 ) ) } ) ) ,
           rest_after: screen( block && block.rest_after , 0 ),
         } ) ),
@@ -442,6 +454,7 @@ const Schema = {
         id: id( session && session.id , "ses" ) , name: str( session && session.name ) , notes: str( session && session.notes ) ,
         count: Math.round( num( session && session.count , 1 , 0 , 1000 ) ) ,
         auto_break_minutes: num( session && session.auto_break_minutes , 0 , 0 , 240 ) ,
+        run_order: this.ARRANGE.includes( session && session.run_order ) ? session.run_order : "listed" ,
         folder: str( session && session.folder ) ,
         steps: arr( session && session.steps ).map( ( step ) => ( {
           id: id( step && step.id , "st" ) ,
@@ -451,6 +464,7 @@ const Schema = {
           card: step && step.kind === "scan" ? cardRef( step.card ) : null,
           enabled: !( step && step.enabled === false ),
           repeat: Math.round( num( step && step.repeat , 1 , 1 , 100 ) ),
+          pinned: Boolean( step && step.pinned ),
         } ) ),
         estimate: estimate( session && session.estimate ),
       } ) ),

@@ -400,3 +400,6 @@ body.folder-dragging, body.folder-dragging * { cursor: grabbing !important; user
 .order-table tr.order-drop-above > td { box-shadow: inset 0 2px 0 var(--bs-primary); }
 .order-table tr.order-drop-below > td { box-shadow: inset 0 -2px 0 var(--bs-primary); }
 .order-highlight { max-width: 32rem; }
+/* The seed in the Generated order bar: room for nine digits, no more. */
+.draw-bar .draw-seed { width: 9rem; }
+.draw-played select { max-width: 32rem; }

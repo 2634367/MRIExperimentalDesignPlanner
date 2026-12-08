@@ -42,11 +42,13 @@ Under **Prompts**:
 
 - **Draws items from** picks the list. **No list (same screen every trial)** is also allowed.
 - **Order** is **Shuffled** or **In list order**.
-- **Repeats** is **Not within a session**, **Not within a run** or **Allowed**.
+- **Repeats** is **Not within a run**, **Not within a session**, **Not until all are shown (whole study)** or **Allowed**. The whole-study option shows every item once before any repeats, spread evenly over all of a participant's visits, which is what a held-out test set needs. **Not within a session** allows no repeat inside a visit and prefers the least-shown items across visits. **Allowed** draws every trial independently, so counts can be uneven.
 - **Balance by** picks a column to keep even. With exactly two values, **Share (%)** sets how often the first comes up. 50 is even.
 - **Only items where** … **is one of** narrows the list.
 
-**Repeats** and **Balance by** apply to **Shuffled** only. **In list order** walks through the list and wraps round.
+**Balance by** applies to **Shuffled** only. **In list order** walks through the list and wraps round; with **Not within a session** it starts again from the top at each visit, and with **Not until all are shown (whole study)** it carries on from where the last visit stopped.
+
+A participant's whole study is drawn from one seed, visit by visit, so these rules hold across sessions and runs, not only inside one.
 
 Two trial types can use **Only items where** to draw different parts of one list. They still never repeat an item between them, because the items already used are tracked per list.
 
@@ -174,6 +176,7 @@ Under **Blocks**, press **Add block**:
 - **Add trial type** adds a row. Choose the **Trial type** and **How many**. A mix of several trial types is normal.
 - **Trial order** is **Shuffled**, **As listed** or **Alternating**.
 - **Repeat** plays the block that many times.
+- **Block order** (above the blocks) is **As listed**, **Shuffled each visit** or **Rotated across visits**. Each repeat of a block counts as a block. Rotating turns the order by one every time the run is played in the study. With either, tick **Keep in place** on a block to hold its position while the others move.
 - **Rest after the block** is a screen after each repeat of this block, except at the very end of the run.
 
 **Length and timeline** shows **Trials**, **Length** and **Volumes**. A length with jitter shows its range. Press **Play / run…** to play this run on its own.
@@ -220,6 +223,10 @@ The switch sets **Switch this step off**. An off step stays in the list and show
 A break, automatic or typed in, belongs to the run before it. When a session plays, the screen between those two runs shows it. The break does not end by itself: a continue key starts the next run. A break before the first run or after the last has no screen, but it still counts towards the session's length. An **Other scan** step between two runs counts towards the length too, but it puts nothing on the participant's screen.
 
 **Play / run the session…** plays every run in order, drawn together, so **Not within a session** holds across all of them.
+
+**Run order** in the session settings is **As listed**, **Shuffled each visit** or **Rotated across visits**. Only run steps move, among the run slots; scans and breaks stay put. With two runs, rotating alternates A/B across visits. Use the pin on a run step (**Keep this run in place**) to hold it where it is.
+
+Every run and session editor ends with a **Generated order** card: the trials one seed draws, exactly as they will play. The dice tries another seed, the copy button copies it, and **Lock this seed** saves it. Pick a **Participant** to see their order, and **Played as** to see a given visit. Nothing changes until you lock a seed.
 
 ## Order
 
@@ -378,9 +385,9 @@ The preview is the download. **SVG** and **PNG** save the whole figure. Figures 
 
 ## Publish
 
-**Locked order** is where the randomness gets decided, once. **Shuffle** picks the order, every jitter and every item, saves that in the design, and publishes it. From then on Publish and the run dialog use that order, for everyone, until you press **Shuffle again**, which asks first. Runs already played keep their own order in their records.
+**Locked order** is where the randomness gets decided, once. A participant's whole study (every visit, in order) is drawn from one seed. With **Different order per participant** on (Overview > **Randomization**, the default), each participant's order comes from the seed and their label. **Shuffle** picks the seed, saves it in the design, and publishes it. From then on Publish and the run dialog use that order until you press **Shuffle again**, which asks first. Runs already played keep their own order in their records.
 
-Pick a session or run to see its full list, trial by trial. A run played alone and the same run inside a session come out differently, so both are listed. **Download full list** is a CSV of every part of every run, with onsets in seconds from t0. **Download run files** is the PsychoPy bundle for the session or run you picked.
+Pick a **Participant**, then a visit or a run to see its full list, trial by trial. A run played alone and the same run inside a visit come out differently, so both are listed. **Download full list** is a CSV of every part of every run of that participant's study, with onsets in seconds from t0 and the participant, visit and item id of each row. **Download run files** is the PsychoPy bundle for the visit or run you picked.
 
 Three things can differ from the list. Editing the design keeps the seed, but changed parts come out differently, and the card says so. A participant's later visits from the run dialog avoid items they have seen. And **New random seed** in the run dialog tries another order, for that play only.
 
@@ -388,9 +395,9 @@ Three things can differ from the list. Editing the design keeps the seed, but ch
 
 Publish saves the design, then compiles every run and session with the locked order. Publishing again keeps that order. Three things follow:
 
-- **Everyone who fetches gets the same order.** Same trials, same jitter, same items, until someone presses **Shuffle again**. For a different order per participant, shuffle between them, or use the run dialog and a bundle or a local launch.
-- **A published session's `ses-` label is its place in the design.** It is not the participant's visit number. A session done three times by one participant has one set of plans, labelled the same each time. The runner keeps each attempt in its own folder and warns that results already exist.
-- **Published plans ignore what a participant has seen,** and they have no participant in them. Pass `--participant` to the runner.
+- **Every visit of every participant is published.** Each participant on Days gets their own plans, labelled `sub-<label>_ses-<visit>_run-<n>`, so the runner picks one visit with `--only sub-P01_ses-03`. A design with no participants publishes one study, labelled `ses-<visit>_run-<n>`. Runs played alone are `run-<n>`.
+- **The `ses-` label is the visit number.** A session done three times is three visits, each drawn on its own, so its items, orders and jitters differ each time as the trial types, blocks and session say.
+- **Published plans ignore what a participant has really seen.** They follow the draw, which already spreads items over visits. Pass `--participant` to the runner.
 
 A runner on the stimulus machine then needs an API key in a file. See [the README](README.md#publish-then-runner-fetch) for the command. If the network fails at the scanner, the last fetched copy still runs.
 

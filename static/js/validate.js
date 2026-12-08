@@ -125,6 +125,8 @@ const Validate = {
         Object.keys( counts ).forEach( ( ttId ) => {
           const tt = doc.trial_types.find( ( x ) => x.id === ttId );
           if ( !tt || !tt.list || tt.order !== "shuffle" ) return;
+          // "study" cycles through the list by design and "none" draws freely,
+          // so neither is a per-session demand on the pool.
           const scope = tt.no_repeat === "session" ? "s" : tt.no_repeat === "run" ? "r" + played : null;
           if ( !scope ) return;
           const key = tt.list + "|" + scope;

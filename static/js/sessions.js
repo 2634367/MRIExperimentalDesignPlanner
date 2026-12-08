@@ -457,6 +457,7 @@ const Sessions = {
         Ui.number( session.auto_break_minutes , ( v ) => this.edit( Ui.t( "undo.session_changed" ) , ( s ) => { s.auto_break_minutes = Math.max( 0 , v ); } ) , { key: "ses.autobreak" , min: 0 , step: 0.5 } ),
         Dom.el( "span" , { class: "input-group-text" , text: Ui.t( "sessions.minutes" ) } ),
       ] } ) , { col: "col-md-5" , help: Ui.t( "sessions.auto_break_help" ) } ),
+      Ui.field( "sessions.run_order" , Ui.select( session.run_order , Schema.ARRANGE.map( ( v ) => [ v , Ui.t( "sessions.run_order_" + v ) ] ) , ( v ) => this.edit( Ui.t( "undo.session_changed" ) , ( s ) => { s.run_order = v; } ) , { key: "ses.runorder" } ) , { col: "col-md-5" , help: Ui.t( "sessions.run_order_help" ) } ),
     ] , "mt-1" ) );
     box.appendChild( Ui.section( Ui.t( "sessions.section_session" ) , about , { fold: "sessions.about" } ) );
 
@@ -544,6 +545,9 @@ const Sessions = {
       const tail = Dom.el( "div" , { class: "step-tail" , children: [ Dom.el( "span" , { class: "step-length small" , text: on ? Timing.clock( length ) : Ui.t( "sessions.step_is_off" ) } ) ] } );
       if ( !Doc.readOnly ) {
         tail.appendChild( Dom.el( "div" , { class: "row-actions flex-nowrap" , children: [
+          step.kind === "run" && session.run_order !== "listed"
+            ? Ui.icon( step.pinned ? "pin-angle-fill" : "pin-angle" , Ui.t( step.pinned ? "sessions.step_unpin" : "sessions.step_pinned" ) , () => editStep( Ui.t( "undo.step_changed" ) , ( st ) => { st.pinned = !step.pinned; } ) )
+            : Dom.el( "span" ),
           Ui.icon( on ? "toggle-on" : "toggle-off" , Ui.t( on ? "sessions.switch_off" : "sessions.switch_on" ) , () => editStep( Ui.t( "undo.step_changed" ) , ( st ) => { st.enabled = !on; } ) ),
           Ui.icon( "arrow-up" , Ui.t( "ui.move_up" ) , () => editStep( Ui.t( "undo.step_moved" ) , ( st , s ) => Ui.move( s.steps , s.steps.indexOf( st ) , -1 ) ) , { disabled: index === 0 } ),
           Ui.icon( "arrow-down" , Ui.t( "ui.move_down" ) , () => editStep( Ui.t( "undo.step_moved" ) , ( st , s ) => Ui.move( s.steps , s.steps.indexOf( st ) , 1 ) ) , { disabled: index === session.steps.length - 1 } ),
@@ -582,6 +586,7 @@ const Sessions = {
     }
     steps.push( Dom.el( "div" , { class: "mt-2" , children: [ Tables.actions( () => Tables.session( Doc.doc , session ) ) ] } ) );
     box.appendChild( Ui.section( Ui.t( "sessions.steps" ) , steps , { fold: "sessions.steps" } ) );
+    box.appendChild( Draw.section( "session" , session , () => Designer.repaint( this.name ) ) );
     box.appendChild( Ui.section( Ui.t( "figures.heading" ) , this.figure( session ) , { fold: "sessions.figure" } ) );
 
     const footer = Dom.el( "div" , { class: "row-actions mt-3" } );
