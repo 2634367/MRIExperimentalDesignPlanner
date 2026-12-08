@@ -147,18 +147,20 @@ const Report = {
     }
   },
 
+  // The locked seed's draw for one participant: each visit of their study,
+  // then each run alone.
   lockedGroups() {
     const doc = Doc.doc;
-    return Compile.lockedGroups( doc , { id: Doc.id } , { seed: doc.schedule.seed , scanner: "wait" , revision: Doc.revision } );
+    return Compile.lockedGroups( doc , { id: Doc.id } , { seed: doc.schedule.seed , participant: Draw.currentParticipant() , scanner: "wait" , revision: Doc.revision } );
+  },
+
+  groupName( group ) {
+    const kind = group.kind === "visit" ? Ui.t( "report.lock_kind_visit" ).replace( "{n}" , group.visit ) : Ui.t( "report.lock_kind_" + group.kind );
+    return kind + ": " + group.name;
   },
 
   lockedTable( group ) {
-    const f = ( x ) => Tables.f( x , 2 );
-    return {
-      id: "locked-" + group.id , title: Ui.t( "report.lock_list" ).replace( "{name}" , group.name ),
-      columns: [ Ui.t( "report.lock_col_run" ) , Ui.t( "report.lock_col_trial" ) , Ui.t( "report.lock_col_block" ) , Ui.t( "report.lock_col_type" ) , Ui.t( "report.lock_col_item" ) , Ui.t( "report.lock_col_onset" ) , Ui.t( "report.lock_col_phases" ) ],
-      rows: Compile.schedule( group.plans ).map( ( r ) => [ r.run , r.trial , r.block , r.trial_type , r.item , f( r.onset ) , r.phases.map( ( p ) => p.name + " " + f( p.duration ) ).join( ", " ) ] ),
-    };
+    return Draw.table( "locked-" + group.id , Ui.t( "report.lock_list" ).replace( "{name}" , this.groupName( group ) ) , group.plans );
   },
 
   async downloadRunFiles( group , button ) {
@@ -210,13 +212,20 @@ const Report = {
     if ( !groups.length ) return Ui.section( Ui.t( "report.lock_heading" ) , parts );
     if ( !groups.some( ( g ) => g.id === this.lockedPick ) ) this.lockedPick = groups[ 0 ].id;
     const group = groups.find( ( g ) => g.id === this.lockedPick );
-    const pick = Ui.select( group.id , groups.map( ( g ) => [ g.id , Ui.t( "report.lock_kind_" + g.kind ) + ": " + g.name ] ) , ( v ) => { this.lockedPick = v; Designer.repaint( this.name ); } , { key: "report.lockpick" , small: true } );
+    const pick = Ui.select( group.id , groups.map( ( g ) => [ g.id , this.groupName( g ) ] ) , ( v ) => { this.lockedPick = v; Designer.repaint( this.name ); } , { key: "report.lockpick" , small: true } );
     pick.disabled = false;
     pick.classList.add( "w-auto" );
+    const people = doc.calendar.participants;
+    const who = people.length ? Ui.select( Draw.currentParticipant() , [ [ "" , Ui.t( "draw.nobody" ) ] ].concat( people.map( ( p ) => [ p.label , p.label ] ) ) , ( v ) => { Draw.participant = v; Designer.repaint( this.name ); } , { key: "report.lockwho" , small: true } ) : null;
+    if ( who ) {
+      who.disabled = false;
+      who.classList.add( "w-auto" );
+      who.setAttribute( "aria-label" , Ui.t( "report.lock_participant" ) );
+    }
     const files = Ui.button( Ui.t( "report.lock_files" ) , "file-earmark-zip" , () => this.downloadRunFiles( group , files ) );
     actions.append(
       Ui.button( Ui.t( "report.lock_csv" ) , "filetype-csv" , () => Ui.download( Charts.slug( doc.name ) + "-order.csv" , new Blob( [ Compile.scheduleCsv( groups ) ] , { type: "text/csv" } ) ) ),
-      pick , files,
+      who , pick , files,
     );
     parts.push( Dom.el( "div" , { class: "locked-list mt-3" , children: [ Tables.view( this.lockedTable( group ) ) ] } ) );
     return Ui.section( Ui.t( "report.lock_heading" ) , parts );
@@ -265,8 +274,11 @@ const Report = {
     return Ui.section( Ui.t( "report.publish_heading" ) , [ Ui.muted( Ui.t( "report.publish_help" ) ) , button , status , links ] );
   },
 
-  // Every run and session, with one seed, and the figures, in parts small
-  // enough for a request each. The last part makes it the published copy.
+  // Every visit of every participant's study, and every run alone, with
+  // one seed, and the figures, in parts small enough for a request each. The
+  // last part makes it the published copy. A visit's runs are labelled
+  // sub-<participant>_ses-<visit>_run-<n> (ses-<visit>_run-<n> with no
+  // participants), so a runner picks one with --only sub-P01_ses-03.
   async publish() {
     if ( !Doc.doc.schedule.seed ) this.lock();
     if ( Doc.dirty ) await Doc.save();
@@ -276,7 +288,11 @@ const Report = {
     const experiment = { id: Doc.id };
     const plans = [];
     doc.runs.forEach( ( run ) => plans.push( ...Compile.runPlans( doc , experiment , run.id , options ) ) );
-    doc.sessions.forEach( ( session ) => plans.push( ...Compile.sessionPlans( doc , experiment , session.id , options ) ) );
+    const people = doc.calendar.participants.length ? doc.calendar.participants.map( ( p ) => p.label ) : [ "" ];
+    people.forEach( ( who ) => Compile.study( doc , experiment , Object.assign( {} , options , { participant: who } ) ).forEach( ( visit ) => visit.plans.forEach( ( plan ) => {
+      if ( who ) plan.run.label = Compile.label( "sub-" + who + "_" + plan.run.label );
+      plans.push( plan );
+    } ) ) );
     const parts = [];
     let part = { plans: [] , figures: [] , size: 0 };
     const add = ( key , entry ) => {

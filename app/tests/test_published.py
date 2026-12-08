@@ -62,6 +62,14 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(record["seed"], 7)
         self.assertTrue(published.file_path(self.store, self.root, self.experiment.id, "plans", "run-01.json").is_file())
 
+    def test_a_participants_visit_is_its_own_plan(self) -> None:
+        self.publish("sub-P01_ses-17_run-02")
+        record = published.manifest(self.store, self.experiment.id)
+        self.assertEqual([row["label"] for row in record["plans"]], ["sub-P01_ses-17_run-02"])
+
+    def test_a_whole_study_fits(self) -> None:
+        self.assertGreaterEqual(published.MAX_PLANS, 12 * 90 * 6)
+
     def test_an_unfinished_publish_changes_nothing(self) -> None:
         self.publish("run-01")
         self.publish("run-02", finish=False)

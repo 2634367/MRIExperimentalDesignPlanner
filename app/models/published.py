@@ -19,6 +19,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -32,7 +33,9 @@ from app.models.experiments import Experiment
 from app.models.plans import check_plan
 
 PUBLISHED_DIR_NAME = "published"
-MAX_PLANS = 512
+# Every visit of every participant is its own plan: 90 visits of six runs
+# for a dozen participants is already thousands.
+MAX_PLANS = 8192
 MAX_FIGURES = 200
 MAX_TOTAL_BYTES = 512 * 1024 * 1024
 SVG_HEAD = 300
@@ -94,7 +97,7 @@ def add_plan(folder: Path, plan: object) -> None:
     path = folder / "plans" / f"{label}.json"
     if path.exists():
         raise BadPublishError(f"two plans have the label {label}")
-    if sum(1 for _ in (folder / "plans").iterdir()) >= MAX_PLANS:
+    if len(os.listdir(folder / "plans")) >= MAX_PLANS:
         raise BadPublishError(f"at most {MAX_PLANS} plans")
     path.write_text(json.dumps(checked, indent=1), encoding="utf-8")
 

@@ -187,11 +187,13 @@ const Timing = {
 
   // A session in console order: each step with its span, and the automatic
   // breaks (session.auto_break_minutes) between two run steps that sit
-  // directly next to each other. An automatic break has step null.
-  items( doc , session ) {
+  // directly next to each other. An automatic break has step null. played,
+  // when given, is the steps in the order one visit plays them
+  // (Compile.visitSteps); otherwise as listed.
+  items( doc , session , played ) {
     const out = [];
     const brk = session.auto_break_minutes * 60;
-    const steps = this.playedSteps( session );
+    const steps = played || this.playedSteps( session );
     steps.forEach( ( step , index ) => {
       const previous = steps[ index - 1 ];
       if ( brk > 0 && step.kind === "run" && previous && previous.kind === "run" ) {

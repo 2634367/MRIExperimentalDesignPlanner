@@ -73,8 +73,13 @@ const Trials = {
     const fields = [ Ui.field( "trials.list" , Ui.select( tt.list , listOptions , ( v ) => this.edit( Ui.t( "undo.trial_changed" ) , ( t ) => { t.list = v; t.balance_by = ""; t.filter = { column: "" , values: [] }; } ) , { key: "tt.list" } ) , { col: "col-md-4" } ) ];
     if ( list ) {
       fields.push( Ui.field( "trials.order" , Ui.select( tt.order , [ [ "shuffle" , Ui.t( "trials.order_shuffle" ) ] , [ "sequential" , Ui.t( "trials.order_sequential" ) ] ] , ( v ) => this.edit( Ui.t( "undo.trial_changed" ) , ( t ) => { t.order = v; } ) , { key: "tt.order" } ) , { col: "col-md" } ) );
+      // Shuffled draws offer every rule; a list in order only restarts the
+      // list each visit ("session") or carries on across visits ("study").
+      const repeatValues = tt.order === "shuffle" ? Schema.NO_REPEAT : [ "session" , "study" ];
+      const repeatNow = repeatValues.includes( tt.no_repeat ) ? tt.no_repeat : repeatValues[ 0 ];
+      const repeatHelp = Ui.t( tt.order === "shuffle" ? "trials.no_repeat_help_" + repeatNow : "trials.no_repeat_seq_help_" + repeatNow );
+      fields.push( Ui.field( "trials.no_repeat" , Ui.select( repeatNow , repeatValues.map( ( v ) => [ v , Ui.t( "trials.no_repeat_" + v ) ] ) , ( v ) => this.edit( Ui.t( "undo.trial_changed" ) , ( t ) => { t.no_repeat = v; } ) , { key: "tt.norepeat" } ) , { col: "col-md" , help: repeatHelp } ) );
       if ( tt.order === "shuffle" ) {
-        fields.push( Ui.field( "trials.no_repeat" , Ui.select( tt.no_repeat , [ "session" , "run" , "none" ].map( ( v ) => [ v , Ui.t( "trials.no_repeat_" + v ) ] ) , ( v ) => this.edit( Ui.t( "undo.trial_changed" ) , ( t ) => { t.no_repeat = v; } ) , { key: "tt.norepeat" } ) , { col: "col-md" } ) );
         fields.push( Ui.field( "trials.balance_by" , Ui.select( tt.balance_by , [ [ "" , Ui.t( "trials.balance_none" ) ] ].concat( list.columns.filter( ( c ) => c.type !== "image" ).map( ( c ) => [ c.key , c.label || c.key ] ) ) , ( v ) => this.edit( Ui.t( "undo.trial_changed" ) , ( t ) => { t.balance_by = v; } ) , { key: "tt.balance" } ) , { col: "col-md" } ) );
         const pair = tt.balance_by ? Compile.balancePair( tt , Compile.itemsFor( tt , list ) ) : null;
         if ( pair ) {

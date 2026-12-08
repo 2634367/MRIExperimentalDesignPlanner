@@ -21,7 +21,7 @@ design document  --compile.js (in the browser)-->  run plan (fmri-run-plan/1)
                                                      `-- fmri_runner     plays it in PsychoPy
 ```
 
-`static/js/compile.js` draws every jittered duration, picks every prompt item and resolves every layer to what is drawn. One seed gives the same run every time. The server never builds a plan. It only checks one (`app/models/plans.py`) before writing it to disk. The two players know nothing about trial types, prompt lists or distributions, so what you see in the browser and what PsychoPy shows are the same run.
+`static/js/compile.js` draws every jittered duration, picks every prompt item and resolves every layer to what is drawn. One seed draws a participant's whole study, visit by visit (and, by default, a different order per participant from the seed and their label), so the same seed gives the same runs every time. Trial types can avoid repeats within a run or session, or across the whole study, and blocks and runs can be shuffled or rotated across visits. The Generated order card in each run and session editor previews it. The server never builds a plan. It only checks one (`app/models/plans.py`) before writing it to disk. The two players know nothing about trial types, prompt lists or distributions, so what you see in the browser and what PsychoPy shows are the same run.
 
 The design document is stored as the browser sends it. The server owns only who may open it and the revision number that stops two people overwriting each other.
 
@@ -221,9 +221,9 @@ Fetching mirrors the last Publish into `mirror/<experiment>/`, with the same `pl
 
 If the designer cannot be reached, the last copy runs with a warning saying when it was published. `--offline` skips the network.
 
-Fetching needs `--only` to play anything. Use `--list` first to see the labels. Published plans have no participant in them, so pass `--participant`.
+Fetching needs `--only` to play anything. Use `--list` first to see the labels. Pass `--participant` to label the results.
 
-Publish compiles every run and session with the design's locked order (Report > Locked order), so publishing again keeps the order and **Shuffle** picks a new one. Everyone who fetches gets the same order until then, and a session's `ses-` label is its place in the design, not the participant's visit number. See [Publish in the tutorial](TUTORIAL.md#publish) for what that means for repeat visits.
+Publish compiles every visit of every participant's study, and every run alone, with the design's locked seed (Report > Locked order), so publishing again keeps the order and **Shuffle** picks a new one. A visit's plans are labelled `sub-<label>_ses-<visit>_run-<n>` (`ses-<visit>_run-<n>` with no participants on Days), so `--only sub-P01_ses-03` picks one visit. See [Publish in the tutorial](TUTORIAL.md#publish).
 
 Plans here are the published ones. Publish again to change them.
 

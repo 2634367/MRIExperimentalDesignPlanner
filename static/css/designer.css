@@ -390,3 +390,7 @@ body.folder-dragging, body.folder-dragging * { cursor: grabbing !important; user
   body.days-printing .modal-header .btn-close, body.days-printing .modal-footer { display: none !important; }
   .days-chip { break-inside: avoid; }
 }
+
+/* The seed in the Generated order bar: room for nine digits, no more. */
+.draw-bar .draw-seed { width: 9rem; }
+.draw-played select { max-width: 32rem; }

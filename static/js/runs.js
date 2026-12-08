@@ -108,11 +108,15 @@ const Runs = {
     const addBlock = Ui.button( Ui.t( "runs.add_block" ) , "plus-lg" , () => this.edit( Ui.t( "undo.block_added" ) , ( r , d ) => {
       r.blocks.push( Schema.block( d.trial_types.length ? d.trial_types[ 0 ].id : "" ) );
     } ) , { variant: "btn-outline-primary" , small: true , editOnly: true } );
-    box.appendChild( Ui.section( Ui.t( "runs.blocks" ) + " (" + run.blocks.length + ")" , run.blocks.length ? run.blocks.map( ( block , index ) => this.blockCard( run , block , index , info ) ) : Ui.empty( Ui.t( "runs.no_blocks" ) ) , { actions: [ addBlock ] , fold: "runs.blocks" } ) );
+    const blockOrder = Ui.row( [
+      Ui.field( "runs.block_order" , Ui.select( run.block_order , Schema.ARRANGE.map( ( v ) => [ v , Ui.t( "runs.block_order_" + v ) ] ) , ( v ) => this.edit( Ui.t( "undo.run_changed" ) , ( r ) => { r.block_order = v; } ) , { key: "run.blockorder" } ) , { col: "col-md-5" , help: Ui.t( "runs.block_order_help_" + run.block_order ) } ),
+    ] , "mb-3" );
+    box.appendChild( Ui.section( Ui.t( "runs.blocks" ) + " (" + run.blocks.length + ")" , ( run.blocks.length ? [ blockOrder ].concat( run.blocks.map( ( block , index ) => this.blockCard( run , block , index , info ) ) ) : Ui.empty( Ui.t( "runs.no_blocks" ) ) ) , { actions: [ addBlock ] , fold: "runs.blocks" } ) );
 
     box.appendChild( Ui.section( Ui.t( "runs.lead_out" ) , this.screenEditor( run.lead_out , "run.leadout" , ( label , fn ) => this.edit( label , ( r ) => fn( r.lead_out ) ) , "lead" ) , { fold: "runs.leadout" } ) );
 
     box.appendChild( this.efficiency( run ) );
+    box.appendChild( Draw.section( "run" , run , () => Designer.repaint( this.name ) ) );
     box.appendChild( Ui.section( Ui.t( "figures.heading" ) , Charts.figure( ( light , width ) => Figures.run( Doc.doc , run , light , width ) , "run-" + ( run.name || run.id ) ) , { fold: "runs.figure" } ) );
 
     const footer = Dom.el( "div" , { class: "row-actions mt-3" } );
@@ -291,6 +295,9 @@ const Runs = {
       Ui.field( "runs.order" , Ui.select( block.order , [ "shuffle" , "fixed" , "alternate" ].map( ( v ) => [ v , Ui.t( "runs.order_" + v ) ] ) , ( v ) => editBlock( Ui.t( "undo.block_changed" ) , ( b ) => { b.order = v; } ) , { key: key + ".order" } ) , { col: "col-8 col-md-4" } ),
       Dom.el( "div" , { class: "col-md form-row-text text-body-secondary small" , text: blockInfo ? Ui.t( "runs.block_summary" ).replace( "{trials}" , blockInfo.trials ).replace( "{time}" , Timing.clock( blockInfo.one.mean ) ) : "" } ),
     ] , "mt-2" ) );
+    if ( run.block_order !== "listed" ) {
+      inner.appendChild( Ui.check( block.pinned , Ui.t( "runs.block_pinned" ) , ( v ) => editBlock( Ui.t( "undo.block_changed" ) , ( b ) => { b.pinned = v; } ) , { key: key + ".pinned" , class: "mt-2" } ) );
+    }
 
     // The mix: "count × trial type" per line, the count wide enough for
     // three or four digits.

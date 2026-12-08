@@ -39,6 +39,76 @@ const Compile = {
     return out;
   },
 
+  // A 32-bit seed for one stream of a draw, from the parts that name it
+  // (FNV-1a, then a finaliser to spread the bits). Each stream has its own
+  // generator, so a change that draws more from one -- a jitter, a block's
+  // length, one visit -- never moves what another stream draws.
+  mix( ...parts ) {
+    const text = parts.map( String ).join( "\u0001" );
+    let h = 2166136261;
+    for ( let i = 0; i < text.length; i += 1 ) {
+      h ^= text.charCodeAt( i );
+      h = Math.imul( h , 16777619 ) >>> 0;
+    }
+    h ^= h >>> 16;
+    h = Math.imul( h , 0x85ebca6b ) >>> 0;
+    h ^= h >>> 13;
+    h = Math.imul( h , 0xc2b2ae35 ) >>> 0;
+    h ^= h >>> 16;
+    return h >>> 0;
+  },
+
+  // The seed a participant's draw starts from: the design's own, or, when
+  // each participant gets their own order, that seed and their label.
+  masterSeed( doc , seed , participant ) {
+    const base = Math.max( 0 , Math.round( Number( seed ) || 0 ) );
+    return doc.schedule.per_participant && participant ? this.mix( base , "participant" , participant ) : base;
+  },
+
+  // A list with the entries pinned() keeps where they are and the rest put
+  // in a new order: "shuffle" at random, "rotate" turned by occurrence (the
+  // nth time this list is played, so successive visits cycle through every
+  // starting point). Anything else keeps the list as it is.
+  arrange( list , pinned , mode , rng , occurrence ) {
+    if ( mode !== "shuffle" && mode !== "rotate" ) return list.slice();
+    const slots = [];
+    const free = [];
+    list.forEach( ( entry , index ) => {
+      if ( pinned( entry ) ) return;
+      slots.push( index );
+      free.push( entry );
+    } );
+    if ( free.length < 2 ) return list.slice();
+    let moved = free;
+    if ( mode === "shuffle" ) moved = this.shuffle( free , rng );
+    else {
+      const k = ( occurrence || 0 ) % free.length;
+      moved = free.slice( k ).concat( free.slice( 0 , k ) );
+    }
+    const out = list.slice();
+    slots.forEach( ( slot , j ) => { out[ slot ] = moved[ j ]; } );
+    return out;
+  },
+
+  // A run's block repetitions in the order they play, each with the trial
+  // types it shows. Every order is drawn before any item is, so a pilot of
+  // the first N blocks is exactly how the whole run starts.
+  trialSequence( run , rng , occurrence ) {
+    const units = [];
+    run.blocks.forEach( ( block ) => {
+      for ( let r = 0; r < block.repeat; r += 1 ) units.push( block );
+    } );
+    return this.arrange( units , ( block ) => block.pinned , run.block_order , rng , occurrence )
+      .map( ( block ) => ( { block: block , types: this.blockOrder( block , rng ) } ) );
+  },
+
+  // A session's steps as one visit plays them: repeats spelled out, and the
+  // run steps put in the session's run order. Scans, breaks and pinned runs
+  // stay where they are.
+  visitSteps( session , rng , occurrence ) {
+    return this.arrange( Timing.playedSteps( session ) , ( step ) => step.kind !== "run" || step.pinned , session.run_order , rng , occurrence );
+  },
+
   // -- layers ---------------------------------------------------------------
 
   // "{column}" placeholders filled from the item. Unknown columns stay as
@@ -130,40 +200,92 @@ const Compile = {
   },
 
   // Hands out items for each trial type's list, honouring filter, order,
-  // balance_by and no_repeat. One Picker per compile; `used` is shared across the runs
-  // of a session. seenBefore is the set of item ids this participant was
-  // shown on earlier visits: preferred against, within whatever balance_by
-  // picked, and repeated only when nothing else is left.
+  // balance_by and no_repeat. One Picker per draw: a run alone, or a whole
+  // study of visits (see study). used remembers, per list, every item shown
+  // and the scope it was shown under, so newRun and newSession forget only
+  // what their scope allows. A "study" trial type keeps its own cycle: the
+  // items it has shown since it last started over, which nothing else can
+  // clear, so other trial types drawing the same items cannot cut a cycle
+  // short. Within a visit it still avoids what others have shown, unless
+  // that leaves nothing of its cycle. shown counts every item over
+  // the draw, so run and session scopes prefer the least shown items and
+  // spread across visits. seenBefore is the set of item ids this participant
+  // was shown on earlier visits: preferred against, within whatever
+  // balance_by picked, and repeated only when nothing else is left.
   picker( doc , rng , seenBefore ) {
-    const used = {};        // list id -> Set of item ids already shown (this session)
-    const cursor = {};      // list id (trial type id when filtered) -> next index, for sequential
+    const used = {};        // list id -> Map item id -> scope it was shown under
+    const cursor = {};      // cursor key (see cursorKey) -> next index, for sequential
     const balance = {};     // trial type id -> { value: times picked }
+    const last = {};        // trial type id -> item id it showed last
+    const cycles = {};      // "study" trial type id -> Set of item ids shown this cycle
+    const shown = new Map(); // item id -> times shown in this draw
+    const pools = new Map(); // trial type id -> its list and the items it may draw (fixed for one draw)
     const warnings = [];
+    let seen = seenBefore || null;
+    const scopeOf = ( tt ) => ( tt.no_repeat === "run" ? "run" : "session" );
+    const cursorKey = ( tt , list ) => ( this.filtered( tt ) || tt.no_repeat === "study" ? tt.id : list.id );
+    const forget = ( keep ) => Object.values( used ).forEach( ( memory ) => memory.forEach( ( scope , id ) => { if ( !keep( scope ) ) memory.delete( id ); } ) );
     return {
       warnings: warnings,
+      shown: shown,
+      // What this participant was really shown before: only the visit being
+      // played should prefer against it, not the visits drawn ahead of it.
+      setSeen( set ) {
+        seen = set || null;
+      },
       newRun() {
+        forget( ( scope ) => scope !== "run" );
+      },
+      newSession() {
+        forget( () => false );
         doc.trial_types.forEach( ( tt ) => {
-          if ( tt.no_repeat === "run" && used[ tt.list ] ) used[ tt.list ] = new Set();
+          if ( tt.no_repeat === "study" ) return;
+          delete balance[ tt.id ];
+          const list = doc.lists.find( ( l ) => l.id === tt.list );
+          if ( list ) delete cursor[ cursorKey( tt , list ) ];
         } );
       },
       pick( tt ) {
-        const list = doc.lists.find( ( l ) => l.id === tt.list );
-        const items = Compile.itemsFor( tt , list );
+        if ( !pools.has( tt.id ) ) {
+          const found = doc.lists.find( ( l ) => l.id === tt.list );
+          pools.set( tt.id , { list: found , items: Compile.itemsFor( tt , found ) } );
+        }
+        const { list , items } = pools.get( tt.id );
         if ( items.length === 0 ) return { item: null , list: null };
-        const seen = used[ list.id ] || ( used[ list.id ] = new Set() );
+        const memory = used[ list.id ] || ( used[ list.id ] = new Map() );
+        const take = ( item ) => {
+          shown.set( item.id , ( shown.get( item.id ) || 0 ) + 1 );
+          last[ tt.id ] = item.id;
+          return { item: item , list: list };
+        };
         if ( tt.order === "sequential" ) {
-          const key = Compile.filtered( tt ) ? tt.id : list.id;
+          const key = cursorKey( tt , list );
           const index = ( cursor[ key ] || 0 ) % items.length;
           cursor[ key ] = index + 1;
-          return { item: items[ index ] , list: list };
+          return take( items[ index ] );
         }
-        let pool = tt.no_repeat === "none" ? items : items.filter( ( item ) => !seen.has( item.id ) );
-        if ( pool.length === 0 ) {
-          // Only this trial type's items start over; others sharing the list
-          // still avoid what they have shown.
-          warnings.push( { kind: "reused" , list: list.name } );
-          items.forEach( ( item ) => seen.delete( item.id ) );
-          pool = items;
+        let pool;
+        let cycle = null;
+        if ( tt.no_repeat === "study" ) {
+          // A new cycle is the point, not a shortage, and it does not open
+          // on the item the last one ended with.
+          cycle = cycles[ tt.id ] || ( cycles[ tt.id ] = new Set() );
+          let remaining = items.filter( ( item ) => !cycle.has( item.id ) );
+          if ( remaining.length === 0 ) {
+            cycle.clear();
+            remaining = items.length > 1 ? items.filter( ( item ) => item.id !== last[ tt.id ] ) : items;
+          }
+          const fresh = remaining.filter( ( item ) => !memory.has( item.id ) );
+          pool = fresh.length ? fresh : remaining;
+        } else {
+          pool = tt.no_repeat === "none" ? items : items.filter( ( item ) => !memory.has( item.id ) );
+          if ( pool.length === 0 ) {
+            // Only this trial type's items start over; others sharing the
+            // list still avoid what they have shown.
+            warnings.push( { kind: "reused" , list: list.name } );
+            items.forEach( ( item ) => memory.delete( item.id ) );
+            pool = items;
+          }
         }
         if ( tt.balance_by && list.columns.some( ( c ) => c.key === tt.balance_by ) ) {
           const tally = balance[ tt.id ] || ( balance[ tt.id ] = {} );
@@ -176,14 +298,21 @@ const Compile = {
           tally[ value ] = ( tally[ value ] || 0 ) + 1;
           pool = groups[ value ];
         }
-        if ( seenBefore && tt.no_repeat !== "none" ) {
-          const unseen = pool.filter( ( candidate ) => !seenBefore.has( candidate.id ) );
+        if ( tt.no_repeat === "run" || tt.no_repeat === "session" ) {
+          const fewest = Math.min( ...pool.map( ( candidate ) => shown.get( candidate.id ) || 0 ) );
+          pool = pool.filter( ( candidate ) => ( shown.get( candidate.id ) || 0 ) === fewest );
+        }
+        if ( seen && tt.no_repeat !== "none" ) {
+          const unseen = pool.filter( ( candidate ) => !seen.has( candidate.id ) );
           if ( unseen.length ) pool = unseen;
           else warnings.push( { kind: "seen_before" , list: list.name } );
         }
         const item = pool[ Math.floor( rng() * pool.length ) ];
-        seen.add( item.id );
-        return { item: item , list: list };
+        if ( cycle ) cycle.add( item.id );
+        // Kept at the wider of the scopes that showed it, so a "run" trial
+        // type cannot free an item a "session" one must still avoid.
+        if ( memory.get( item.id ) !== "session" ) memory.set( item.id , scopeOf( tt ) );
+        return take( item );
       },
     };
   },
@@ -285,8 +414,11 @@ const Compile = {
     return Timing.round4( x );
   },
 
-  // One run. picker carries no_repeat across the runs of a session.
-  run( doc , experiment , run , options , picker , rng ) {
+  // One run. picker carries no_repeat across the runs of a draw. streams is
+  // { order, time }: block and trial order from one generator, jitter and
+  // leads from the other, so a timing edit never reorders trials.
+  run( doc , experiment , run , options , picker , streams ) {
+    const rng = streams.time;
     const tr = Timing.scan( doc , run ).tr;
     const segments = [];
     // Which trial type and phase (by id) each segment came from, for the HRF
@@ -307,16 +439,13 @@ const Compile = {
     const leadIn = Timing.leadDraw( run.lead_in , tr , rng );
     if ( leadIn > 0 ) push( { kind: "lead_in" , label: I18n.get( "compile.lead_in" ) , duration: leadIn , layers: this.resolveLayers( doc , run.lead_in.layers ) } );
 
-    const allRepeats = [];
-    run.blocks.forEach( ( block ) => {
-      for ( let r = 0; r < block.repeat; r += 1 ) allRepeats.push( block );
-    } );
+    const allRepeats = this.trialSequence( run , streams.order , options.occurrence );
     // A pilot plays the first N block repetitions. Drawing is sequential, so
     // those trials are the same ones the whole run would have started with.
     const repeats = options.blocks > 0 ? allRepeats.slice( 0 , options.blocks ) : allRepeats;
     let trialIndex = 0;
-    repeats.forEach( ( block , index ) => {
-      this.blockOrder( block , rng ).forEach( ( typeId ) => {
+    repeats.forEach( ( { block , types } , index ) => {
+      types.forEach( ( typeId ) => {
         const tt = doc.trial_types.find( ( x ) => x.id === typeId );
         if ( !tt ) return;
         const picked = picker.pick( tt );
@@ -353,47 +482,138 @@ const Compile = {
     return String( text ).replace( /[^A-Za-z0-9_.-]+/g , "-" ).replace( /^-+|-+$/g , "" ).slice( 0 , 64 ) || "run";
   },
 
+  // The three generators of a draw that is not part of a study: a run alone.
+  streams( seed ) {
+    return { order: this.rng( this.mix( seed , "order" ) ) , time: this.rng( this.mix( seed , "time" ) ) , items: this.rng( this.mix( seed , "items" ) ) };
+  },
+
   // A run on its own: [plan].
   runPlans( doc , experiment , runId , options ) {
     const run = doc.runs.find( ( r ) => r.id === runId );
-    const rng = this.rng( options.seed );
-    const picker = this.picker( doc , rng , options.seen );
+    const streams = this.streams( this.masterSeed( doc , options.seed , options.participant ) );
+    const picker = this.picker( doc , streams.items , options.seen );
     const index = doc.runs.indexOf( run ) + 1;
-    const plan = this.run( doc , experiment , run , Object.assign( {} , options , { label: "run-" + String( index ).padStart( 2 , "0" ) } ) , picker , rng );
+    const plan = this.run( doc , experiment , run , Object.assign( {} , options , { label: "run-" + String( index ).padStart( 2 , "0" ) } ) , picker , streams );
     plan.warnings = picker.warnings;
     return [ plan ];
   },
 
-  // Every run step of a session, in order, drawn together: [plan, ...].
-  sessionPlans( doc , experiment , sessionId , options ) {
-    const session = doc.sessions.find( ( s ) => s.id === sessionId );
-    const rng = this.rng( options.seed );
-    const picker = this.picker( doc , rng , options.seen );
-    // The visit is the ses- label: this participant's nth time in the
-    // scanner. Without one, the session's place in the design.
-    const visit = options.visit > 0 ? options.visit : doc.sessions.indexOf( session ) + 1;
+  // -- the study ----------------------------------------------------------------
+
+  // The sessions a participant visits, in order: one entry per visit, the
+  // nth being visit n (the ses- label). The design's own sequence is every
+  // session repeated count times; a participant's calendar bookings, matched
+  // by label, put their own session at the visit each was booked as.
+  visitSequence( doc , participant ) {
+    const design = [].concat( ...doc.sessions.map( ( s ) => Array( s.count ).fill( s ) ) );
+    const person = participant ? doc.calendar.participants.find( ( p ) => p.label === participant || p.id === participant ) : null;
+    if ( !person ) return design;
+    const own = doc.calendar.bookings
+      .filter( ( b ) => b.participant === person.id && b.status !== "cancelled" )
+      .sort( ( x , y ) => ( x.date + x.start ).localeCompare( y.date + y.start ) );
+    const out = design.slice();
+    own.forEach( ( booking , index ) => {
+      const session = doc.sessions.find( ( s ) => s.id === booking.session );
+      const visit = booking.visit > 0 ? booking.visit : index + 1;
+      if ( session && visit <= 10000 ) out[ visit - 1 ] = session;
+    } );
+    return out;
+  },
+
+  // A participant's whole study, drawn from one seed: [{ visit, session,
+  // occurrence, plans }]. Items come from one generator and one picker that
+  // run through every visit in order, so "not within a session" spreads
+  // items over visits and "whole study" cycles a trial type's items evenly.
+  // Orders and timing have a generator per visit and run, so editing one
+  // visit leaves the others' orders and timing as they were.
+  //   options.visit    draw up to this visit and return only it (with
+  //                    options.session, that session plays at this visit)
+  //   options.seen     items this participant was really shown: the visit
+  //                    returned prefers against them, as the dialog does
+  study( doc , experiment , options ) {
+    const master = this.masterSeed( doc , options.seed , options.participant );
+    const picker = this.picker( doc , this.rng( this.mix( master , "items" ) ) , null );
+    const sequence = this.visitSequence( doc , options.participant );
+    const only = options.visit > 0 ? options.visit : 0;
+    if ( only && options.session ) sequence[ only - 1 ] = options.session;
+    const last = only || sequence.length;
+    const sessionTimes = {};
+    const runTimes = {};
+    const out = [];
+    for ( let visit = 1; visit <= last; visit += 1 ) {
+      const session = sequence[ visit - 1 ];
+      if ( !session ) continue;
+      const occurrence = sessionTimes[ session.id ] || 0;
+      sessionTimes[ session.id ] = occurrence + 1;
+      const full = !only || visit === only;
+      if ( full && only ) picker.setSeen( options.seen );
+      const plans = this.visitPlans( doc , experiment , session , visit , occurrence , master , picker , runTimes , full ? options : null );
+      if ( full ) out.push( { visit: visit , session: session , occurrence: occurrence , plans: plans } );
+    }
+    return out;
+  },
+
+  // One visit of a study. With options null only the items are drawn (no
+  // plans), which is all an earlier visit has to do for the ones after it.
+  visitPlans( doc , experiment , session , visit , occurrence , master , picker , runTimes , options ) {
+    picker.newSession();
+    const steps = this.visitSteps( session , this.rng( this.mix( master , "visit" , visit , "runs" ) ) , occurrence );
     const sessionNumber = String( visit ).padStart( 2 , "0" );
+    const before = picker.warnings.length;
     const plans = [];
-    Timing.items( doc , session ).forEach( ( entry ) => {
+    let runIndex = 0;
+    // Drawing only the items needs no timing, which is most of the work.
+    const entries = options ? Timing.items( doc , session , steps ) : steps.filter( ( step ) => step.kind === "run" ).map( ( step ) => ( { kind: "run" , run: doc.runs.find( ( r ) => r.id === step.run ) || null } ) );
+    entries.forEach( ( entry ) => {
       // A break belongs to the run before it: both players show it on the
       // screen between that run and the next.
       if ( entry.kind === "break" && plans.length ) {
-        const before = plans[ plans.length - 1 ];
-        before.break_after = this.round( ( before.break_after || 0 ) + entry.seconds.mean );
+        const previous = plans[ plans.length - 1 ];
+        previous.break_after = this.round( ( previous.break_after || 0 ) + entry.seconds.mean );
       }
       const run = entry.kind === "run" ? entry.run : null;
       if ( !run ) return;
       picker.newRun();
+      const times = runTimes[ run.id ] || 0;
+      runTimes[ run.id ] = times + 1;
+      const streams = {
+        order: this.rng( this.mix( master , "visit" , visit , "run" , runIndex , "order" ) ),
+        time: this.rng( this.mix( master , "visit" , visit , "run" , runIndex , "time" ) ),
+      };
+      runIndex += 1;
+      if ( !options ) {
+        this.trialSequence( run , streams.order , times ).forEach( ( unit ) => unit.types.forEach( ( typeId ) => {
+          const tt = doc.trial_types.find( ( x ) => x.id === typeId );
+          if ( tt ) picker.pick( tt );
+        } ) );
+        return;
+      }
       const label = "ses-" + sessionNumber + "_run-" + String( plans.length + 1 ).padStart( 2 , "0" );
-      const plan = this.run( doc , experiment , run , Object.assign( {} , options , { label: label } ) , picker , rng );
+      const plan = this.run( doc , experiment , run , Object.assign( {} , options , { label: label , occurrence: times } ) , picker , streams );
       plan.session = { id: session.id , name: ( session.name || "" ).slice( 0 , 200 ) };
       plan.visit = visit;
       plans.push( plan );
     } );
+    if ( !options ) return [];
     // A break after the last run has no next run to wait for.
     if ( plans.length ) delete plans[ plans.length - 1 ].break_after;
-    plans.forEach( ( plan ) => { plan.warnings = picker.warnings; } );
+    const warnings = picker.warnings.slice( before );
+    plans.forEach( ( plan ) => { plan.warnings = warnings; } );
     return plans;
+  },
+
+  // Every run step of a session, in order, drawn together: [plan, ...]. It
+  // is one visit of the study: options.visit, else the first visit the
+  // session has in the sequence (after them all if it has none), drawn
+  // after every visit before it.
+  sessionPlans( doc , experiment , sessionId , options ) {
+    const session = doc.sessions.find( ( s ) => s.id === sessionId );
+    if ( !session ) return [];
+    const sequence = this.visitSequence( doc , options.participant );
+    let visit = options.visit > 0 ? Math.round( options.visit ) : sequence.indexOf( session ) + 1;
+    if ( visit <= 0 ) visit = sequence.length + 1;
+    const drawn = this.study( doc , experiment , Object.assign( {} , options , { visit: visit , session: session } ) );
+    return drawn.length ? drawn[ 0 ].plans : [];
   },
 
   // One trial of one trial type, with a chosen item (or a random one): a
@@ -429,13 +649,13 @@ const Compile = {
 
   // -- the locked order -------------------------------------------------------
 
-  // Everything a design can play, one entry per thing played on its own: each
-  // session, its runs drawn together, then each run. They are kept apart
-  // because a run alone and the same run in a session draw differently.
+  // Everything a design plays, one entry per thing played on its own: each
+  // visit of the participant's study, then each run alone. A run alone and
+  // the same run in a visit draw differently, so both are listed.
   lockedGroups( doc , experiment , options ) {
     const named = ( thing , key ) => thing.name || I18n.get( key );
     return [].concat(
-      doc.sessions.map( ( s ) => ( { id: s.id , kind: "session" , name: named( s , "sessions.unnamed" ) , plans: this.sessionPlans( doc , experiment , s.id , options ) } ) ),
+      this.study( doc , experiment , options ).map( ( v ) => ( { id: "visit-" + v.visit , kind: "visit" , visit: v.visit , session: v.session.id , name: named( v.session , "sessions.unnamed" ) , plans: v.plans } ) ),
       doc.runs.map( ( r ) => ( { id: r.id , kind: "run" , name: named( r , "runs.unnamed" ) , plans: this.runPlans( doc , experiment , r.id , options ) } ) ),
     ).filter( ( group ) => group.plans.length );
   },
@@ -468,9 +688,9 @@ const Compile = {
       if ( /^[=+\-@]/.test( text ) && typeof value !== "number" ) text = "'" + text;
       return /[",\r\n]/.test( text ) ? '"' + text.replace( /"/g , '""' ) + '"' : text;
     };
-    const lines = [ [ "played_as" , "run" , "kind" , "trial" , "block" , "trial_type" , "phase" , "item" , "onset" , "duration" ].join( "," ) ];
+    const lines = [ [ "played_as" , "run" , "kind" , "trial" , "block" , "trial_type" , "phase" , "item" , "onset" , "duration" , "participant" , "visit" , "item_id" ].join( "," ) ];
     groups.forEach( ( group ) => group.plans.forEach( ( plan ) => plan.segments.filter( ( s ) => s.kind !== "instructions" ).forEach( ( s ) => {
-      lines.push( [ group.name , plan.run.label , s.kind , s.trial == null ? "" : s.trial + 1 , s.block == null ? "" : s.block + 1 , s.trial_type , s.phase , s.item_label , s.onset , s.duration ].map( cell ).join( "," ) );
+      lines.push( [ group.name , plan.run.label , s.kind , s.trial == null ? "" : s.trial + 1 , s.block == null ? "" : s.block + 1 , s.trial_type , s.phase , s.item_label , s.onset , s.duration , plan.participant || "" , plan.visit || "" , s.item || "" ].map( cell ).join( "," ) );
     } ) ) );
     return lines.join( "\r\n" ) + "\r\n";
   },
