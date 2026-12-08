@@ -546,51 +546,195 @@ const Figures = {
 
   // -- the whole study --------------------------------------------------------
 
-  // Every session type at its count, for everyone, against the hours you have.
-  overview( doc , light , size ) {
+  // The overview is one widescreen slide (16:9) whatever the screen: the page
+  // shows it scaled to fit, the downloads at this size.
+  SLIDE_W: 1920,
+  SLIDE_H: 1080,
+
+  // Every session type at its count, for everyone, against the hours you
+  // have, with a key grouped the way the Sessions tab files them.
+  overview( doc , light ) {
     const pal = Charts.palette( light );
-    const w = Math.max( this.MIN_WIDTH , Math.round( size || this.WIDTH ) );
+    const W = this.SLIDE_W;
+    const H = this.SLIDE_H;
+    const pad = 56;
     const budget = Timing.budget( doc );
     const people = doc.budget.participants;
     const rows = budget.rows.map( ( row , index ) => ( { row: row , color: Overview.color( index ) , hours: row.hours * people } ) ).filter( ( r ) => r.hours > 0 );
-    const x = 96;
-    const width = w - x - 84;
-    const legend = this.legendRows( rows.map( ( r ) => ( {
-      text: ( r.row.session.name || I18n.get( "sessions.unnamed" ) ) + " ×" + r.row.session.count * people + " · " + Timing.hours( r.hours ) , color: r.color,
-    } ) ) , w );
-    const h = 160 + legend.length * 18 + 22;
-    const svg = Charts.svg( w , h , pal );
+    const groups = this.overviewGroups( doc , rows );
+    const ordered = [];
+    groups.forEach( ( g ) => g.lines.forEach( ( l ) => { if ( l.entry ) ordered.push( l.entry ); } ) );
+
+    const svg = Charts.svg( W , H , pal );
     const hatch = this.hatch( svg , pal );
     const key = budget.available > 0 ? "figures.overview_title" : "figures.overview_title_open";
-    this.title( svg , pal , doc.name || I18n.get( "experiments.untitled" ) , I18n.get( key ).replace( "{used}" , Timing.hours( budget.used ) ).replace( "{available}" , Timing.hours( budget.available ) ) );
+    Charts.text( svg , pad , 84 , doc.name || I18n.get( "experiments.untitled" ) , { "font-size": 44 , "font-weight": 600 , fill: pal.heading || pal.text } );
+    Charts.text( svg , pad , 128 , I18n.get( key ).replace( "{used}" , Timing.hours( budget.used ) ).replace( "{available}" , Timing.hours( budget.available ) ) , { "font-size": 28 , fill: pal.muted } );
+
+    // The bars.
+    const x = pad + 150;
+    const width = W - x - pad - 130;
     const scale = Math.max( budget.available , budget.used , 1e-9 );
     const X = ( hours ) => x + ( hours / scale ) * width;
-    const step = Charts.niceStep( scale , Math.max( 3 , Math.round( width / 90 ) ) );
+    const step = Charts.niceStep( scale , Math.max( 3 , Math.round( width / 160 ) ) );
     for ( let t = 0; t <= scale + 1e-9; t += step ) {
-      Charts.node( "line" , { x1: X( t ) , x2: X( t ) , y1: 62 , y2: 136 , stroke: pal.axis , "stroke-opacity": 0.4 } , svg );
-      Charts.text( svg , X( t ) , 58 , Charts.number( t ) + " h" , { "text-anchor": "middle" , fill: pal.muted , "font-size": 10 } );
+      Charts.node( "line" , { x1: X( t ) , x2: X( t ) , y1: 196 , y2: 362 , stroke: pal.axis , "stroke-opacity": 0.4 , "stroke-width": 1.5 } , svg );
+      Charts.text( svg , X( t ) , 186 , Charts.number( t ) + " h" , { "text-anchor": "middle" , fill: pal.muted , "font-size": 22 } );
     }
-    const label = ( y , text ) => Charts.text( svg , x - 8 , y , text , { "text-anchor": "end" , fill: pal.muted , "font-size": 11 , "font-weight": 600 } );
-    label( 90 , I18n.get( "figures.row_study" ) );
-    this.strip( svg , pal , hatch , x , 68 , X( budget.used ) - x , 36 , rows.map( ( r ) => ( {
-      label: ( r.row.session.name || I18n.get( "sessions.unnamed" ) ) + " ×" + r.row.session.count * people , seconds: r.hours * 3600 , color: r.color,
-    } ) ) );
-    Charts.text( svg , X( budget.used ) + 6 , 90 , Timing.hours( budget.used ) , { fill: pal.text , "font-size": 11 } );
+    const label = ( y , text ) => Charts.text( svg , x - 18 , y , text , { "text-anchor": "end" , fill: pal.muted , "font-size": 26 , "font-weight": 600 } );
+    label( 254 , I18n.get( "figures.row_study" ) );
+    this.strip( svg , pal , hatch , x , 206 , X( budget.used ) - x , 76 , ordered.map( ( e ) => ( { label: e.name + " ×" + e.count , short: " " , seconds: e.hours * 3600 , color: e.color } ) ) );
+    Charts.text( svg , X( budget.used ) + 12 , 254 , Timing.hours( budget.used ) , { fill: pal.text , "font-size": 26 } );
     if ( budget.available > 0 ) {
-      label( 127 , I18n.get( "figures.row_available" ) );
+      label( 340 , I18n.get( "figures.row_available" ) );
       const over = budget.used > budget.available;
-      Charts.node( "rect" , { x: x , y: 114 , width: X( budget.available ) - x , height: 18 , rx: 2 , fill: "none" , stroke: pal.axis } , svg );
-      Charts.node( "rect" , { x: x , y: 114 , width: X( Math.min( budget.used , budget.available ) ) - x , height: 18 , rx: 2 , fill: over ? pal.series[ 3 ] : pal.series[ 0 ] , "fill-opacity": 0.75 } , svg );
-      Charts.text( svg , X( Math.max( budget.available , budget.used ) ) + 6 , 127 , Math.round( ( budget.used / budget.available ) * 100 ) + "%" , { fill: pal.text , "font-size": 11 } );
+      Charts.node( "rect" , { x: x , y: 312 , width: X( budget.available ) - x , height: 38 , rx: 4 , fill: "none" , stroke: pal.axis , "stroke-width": 1.5 } , svg );
+      Charts.node( "rect" , { x: x , y: 312 , width: X( Math.min( budget.used , budget.available ) ) - x , height: 38 , rx: 4 , fill: over ? pal.series[ 3 ] : pal.series[ 0 ] , "fill-opacity": 0.75 } , svg );
+      Charts.text( svg , X( Math.max( budget.available , budget.used ) ) + 12 , 340 , Math.round( ( budget.used / budget.available ) * 100 ) + "%" , { fill: pal.text , "font-size": 26 } );
     }
-    this.legend( svg , pal , hatch , legend , 150 );
+
+    // The key, between the bars and the footer.
+    this.overviewKey( svg , pal , groups , pad , 412 , W - 2 * pad , H - 84 - 412 );
+
     const runs = budget.rows.reduce( ( n , r ) => n + r.info.runs * r.session.count , 0 ) * people;
     const trials = budget.rows.reduce( ( n , r ) => n + r.info.trials * r.session.count , 0 ) * people;
     const data = Timing.dataVolume( doc );
     let footer = I18n.get( "figures.overview_footer" ).replace( "{sessions}" , Timing.calendar( doc ).sessions ).replace( "{runs}" , runs ).replace( "{trials}" , trials );
     if ( data.total > 0 ) footer += " · " + Timing.size( data.total );
-    Charts.text( svg , 16 , 160 + legend.length * 18 + 8 , footer , { fill: pal.muted , "font-size": 10.5 } );
+    Charts.node( "line" , { x1: pad , x2: W - pad , y1: H - 76 , y2: H - 76 , stroke: pal.axis , "stroke-opacity": 0.4 , "stroke-width": 1.5 } , svg );
+    Charts.text( svg , pad , H - 36 , footer , { fill: pal.muted , "font-size": 24 } );
     return svg;
+  },
+
+  // The overview's key in groups, one per top-level session folder in the
+  // Sessions tab's order, then the sessions in no folder. A group's lines:
+  // { heading }, { sub } for a folder inside it (its path), { entry }.
+  // With no folders there is one group and no heading.
+  overviewGroups( doc , rows ) {
+    const folders = doc.session_folders || [];
+    const known = new Set( folders.map( ( f ) => f.id ) );
+    const entry = ( r ) => {
+      const name = r.row.session.name || I18n.get( "sessions.unnamed" );
+      const count = r.row.session.count * doc.budget.participants;
+      return { name: name , count: count , hours: r.hours , color: r.color,
+        text: I18n.get( "figures.key_session" ).replace( "{name}" , name ).replace( "{count}" , count ).replace( "{hours}" , Timing.hours( r.hours ) ) };
+    };
+    const inFolder = ( id ) => rows.filter( ( r ) => ( known.has( r.row.session.folder ) ? r.row.session.folder : "" ) === id ).map( entry );
+    const children = ( parent ) => folders.filter( ( f ) => ( f.parent || "" ) === parent );
+    const groups = [];
+    children( "" ).forEach( ( top ) => {
+      const lines = [ { heading: top.name || I18n.get( "sessions.unnamed" ) } ];
+      inFolder( top.id ).forEach( ( e ) => lines.push( { entry: e } ) );
+      const walk = ( parent , path ) => children( parent ).forEach( ( f ) => {
+        const here = path.concat( f.name || "?" );
+        const own = inFolder( f.id );
+        if ( own.length ) {
+          lines.push( { sub: here.join( " / " ) } );
+          own.forEach( ( e ) => lines.push( { entry: e } ) );
+        }
+        walk( f.id , here );
+      } );
+      walk( top.id , [] );
+      if ( lines.length > 1 ) groups.push( { lines: lines } );
+    } );
+    const loose = inFolder( "" );
+    if ( loose.length ) groups.push( { lines: ( groups.length ? [ { heading: I18n.get( "sessions.no_folder" ) } ] : [] ).concat( loose.map( ( e ) => ( { entry: e } ) ) ) } );
+    return groups;
+  },
+
+  // Lays the groups out in up to four columns inside the box (x, y, w, h),
+  // at the largest type at which everything fits, long names wrapped.
+  overviewKey( svg , pal , groups , x , y , w , h ) {
+    if ( !groups.length ) return;
+    const MAX_COLS = 4;
+    const GAP = 48;
+    const CHAR = 0.55;   // a character's width, as a share of the font size
+    // Each line, laid out at font size f in a column of width cw: its pieces.
+    const measure = ( line , f , cw ) => {
+      if ( line.heading ) return { line: line , size: f * 1.1 , height: f * 1.9 , text: [ line.heading ] };
+      if ( line.sub ) return { line: line , size: f * 0.95 , height: f * 1.6 , text: [ line.sub ] };
+      const room = Math.max( 8 , Math.floor( ( cw - f * 1.3 ) / ( f * CHAR ) ) );
+      const wrapped = [];
+      let current = "";
+      line.entry.text.split( " " ).forEach( ( word ) => {
+        if ( current && ( current + " " + word ).length > room ) {
+          wrapped.push( current );
+          current = word;
+        } else current = current ? current + " " + word : word;
+      } );
+      if ( current ) wrapped.push( current );
+      return { line: line , size: f , height: f * 1.25 * wrapped.length + f * 0.45 , text: wrapped };
+    };
+    // Columns of measured lines for font size f, or null if they won't fit.
+    // With up to four groups, each gets whole columns of its own, and a tall
+    // one is spread over more of them; with more, groups share columns.
+    const plan = ( f ) => {
+      if ( groups.length > MAX_COLS ) {
+        const cw = ( w - GAP * ( MAX_COLS - 1 ) ) / MAX_COLS;
+        const cols = Array.from( { length: MAX_COLS } , () => ( { lines: [] , height: 0 } ) );
+        groups.forEach( ( g ) => {
+          const lines = g.lines.map( ( l ) => measure( l , f , cw ) );
+          const col = cols.reduce( ( p , q ) => ( q.height < p.height ? q : p ) );
+          const gap = col.lines.length ? f * 1.2 : 0;
+          lines.forEach( ( m , i ) => col.lines.push( Object.assign( { gap: i === 0 ? gap : 0 } , m ) ) );
+          col.height += gap + lines.reduce( ( sum , m ) => sum + m.height , 0 );
+        } );
+        return cols.every( ( c ) => c.height <= h ) ? { cols: cols , cw: cw } : null;
+      }
+      for ( let n = groups.length; n <= MAX_COLS; n += 1 ) {
+        const cw = ( w - GAP * ( n - 1 ) ) / n;
+        const measured = groups.map( ( g ) => g.lines.map( ( l ) => measure( l , f , cw ) ) );
+        const heights = measured.map( ( lines ) => lines.reduce( ( sum , m ) => sum + m.height , 0 ) );
+        const spans = groups.map( () => 1 );
+        for ( let extra = n - groups.length; extra > 0; extra -= 1 ) {
+          let tallest = 0;
+          heights.forEach( ( hh , i ) => { if ( hh / spans[ i ] > heights[ tallest ] / spans[ tallest ] ) tallest = i; } );
+          spans[ tallest ] += 1;
+        }
+        const cols = [];
+        measured.forEach( ( lines , i ) => {
+          const own = Array.from( { length: spans[ i ] } , () => ( { lines: [] , height: 0 } ) );
+          const target = heights[ i ] / spans[ i ];
+          let c = 0;
+          lines.forEach( ( m ) => {
+            if ( own[ c ].lines.length && c < own.length - 1 && own[ c ].height + m.height / 2 > target ) c += 1;
+            own[ c ].lines.push( m );
+            own[ c ].height += m.height;
+          } );
+          cols.push( ...own );
+        } );
+        if ( cols.every( ( c ) => c.height <= h ) ) return { cols: cols , cw: cw };
+      }
+      return null;
+    };
+    let f = 26;
+    let layout = plan( f );
+    while ( !layout && f > 10 ) {
+      f -= 1;
+      layout = plan( f );
+    }
+    if ( !layout ) layout = plan( 10 ) || { cols: [] , cw: 0 };
+    layout.cols.forEach( ( col , c ) => {
+      const left = x + c * ( layout.cw + GAP );
+      let top = y;
+      col.lines.forEach( ( m ) => {
+        top += m.gap || 0;
+        if ( top + m.height > y + h + 1 ) return;
+        if ( m.line.heading ) {
+          Charts.text( svg , left , top + m.size , m.text[ 0 ] , { fill: pal.heading || pal.text , "font-size": m.size , "font-weight": 700 } );
+          Charts.node( "line" , { x1: left , x2: left + layout.cw , y1: top + m.size * 1.45 , y2: top + m.size * 1.45 , stroke: pal.axis , "stroke-opacity": 0.5 , "stroke-width": 1.5 } , svg );
+        } else if ( m.line.sub ) {
+          Charts.text( svg , left , top + m.size * 1.15 , m.text[ 0 ] , { fill: pal.muted , "font-size": m.size , "font-weight": 600 , "font-style": "italic" } );
+        } else {
+          const s = m.size * 0.8;
+          Charts.node( "rect" , { x: left , y: top + m.size * 0.15 , width: s , height: s , rx: s * 0.2 , fill: m.line.entry.color , "fill-opacity": 0.9 } , svg );
+          const text = Charts.text( svg , left + m.size * 1.3 , top + m.size * 0.9 , "" , { fill: pal.text , "font-size": m.size } );
+          m.text.forEach( ( part , i ) => Charts.node( "tspan" , { x: left + m.size * 1.3 , dy: i ? m.size * 1.25 : 0 } , text ).textContent = part );
+          Charts.node( "title" , {} , text ).textContent = m.line.entry.text;
+        }
+        top += m.height;
+      } );
+    } );
   },
 
   // -- legends ---------------------------------------------------------------

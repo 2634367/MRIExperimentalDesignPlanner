@@ -67,7 +67,7 @@ const Overview = {
     }
     hours.appendChild( Tables.actions( () => Tables.budget( Doc.doc ) ) );
     root.appendChild( Ui.section( Ui.t( "overview.budget" ) , hours ) );
-    if ( budget.rows.length ) root.appendChild( Ui.section( Ui.t( "figures.heading" ) , Charts.figure( ( light , width ) => Figures.overview( Doc.doc , light , width ) , "overview" ) , { fold: "overview.figure" } ) );
+    if ( budget.rows.length ) root.appendChild( Ui.section( Ui.t( "figures.heading" ) , Charts.figure( ( light , width ) => Figures.overview( Doc.doc , light , width ) , "overview" , { fit: true } ) , { fold: "overview.figure" } ) );
     root.appendChild( this.calendar( doc ) );
 
     // Your own limits: over one is a warning below, never a refusal.

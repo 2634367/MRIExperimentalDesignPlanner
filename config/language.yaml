@@ -2155,6 +2155,7 @@ figures:
   overview_title: "Scanner time: {used} of {available}"
   overview_title_open: "Scanner time: {used}"
   overview_footer: "{sessions} sessions · {runs} runs · {trials} trials"
+  key_session: "{name} ×{count} = {hours}"
   row_study: "Study"
   row_available: "Budget"
   run_sub: "{trials} trials · {length} · TR {tr} s · {volumes} volumes"

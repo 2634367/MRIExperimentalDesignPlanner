@@ -572,15 +572,18 @@ const Charts = {
   // downloads. On screen it is drawn at the width there is; the download at
   // the figure's own width. The light copy is sent to the server whenever it
   // changes, so the download buttons' addresses stay current.
-  figure( make , filename ) {
-    const host = Dom.el( "div" , { class: "chart-host chart-figure" } );
+  // With options.fit, the figure has one fixed size: the screen shows that
+  // same drawing scaled to the width there is, so it is never redrawn.
+  figure( make , filename , options ) {
+    const fit = Boolean( options && options.fit );
+    const host = Dom.el( "div" , { class: "chart-host chart-figure" + ( fit ? " chart-figure-fit" : "" ) } );
     let lastWidth = 0;
     const draw = () => {
       lastWidth = host.clientWidth;
-      host.replaceChildren( make( false , lastWidth || undefined ) );
+      host.replaceChildren( fit ? make( false ) : make( false , lastWidth || undefined ) );
     };
     // A width of 0 is a screen going away, maybe with its document.
-    new ResizeObserver( () => { if ( host.clientWidth > 0 && Math.abs( host.clientWidth - lastWidth ) >= 2 ) draw(); } ).observe( host );
+    if ( !fit ) new ResizeObserver( () => { if ( host.clientWidth > 0 && Math.abs( host.clientWidth - lastWidth ) >= 2 ) draw(); } ).observe( host );
     draw();
     this.share( filename , ( ) => make( true ) );
     return Dom.el( "div" , { class: "chart" , children: [ host , this.downloads( ( light ) => make( light ) , filename , ( file ) => this.figureAddress( file ) ) ] } );
