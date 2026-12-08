@@ -44,7 +44,7 @@ Under **Prompts**:
 - **Order** is **Shuffled** or **In list order**.
 - **Repeats** is **Not within a run**, **Not within a session**, **Not until all are shown (whole study)** or **Allowed**. The whole-study option shows every item once before any repeats, spread evenly over all of a participant's visits, which is what a held-out test set needs. **Not within a session** allows no repeat inside a visit and prefers the least-shown items across visits. **Allowed** draws every trial independently, so counts can be uneven.
 - **Balance by** picks a column to keep even. With exactly two values, **Share (%)** sets how often the first comes up. 50 is even.
-- **Only items where** … **is one of** narrows the list.
+- **Only items where** … **is one of** narrows the list. **And where…** adds another row on another column: an item is drawn only if it matches every row, and any of a row's picked values. A row with nothing picked lets every item through. Each value's count is among the items the other rows let through. For example, category is Arithmetic **and where** set is dev.
 
 **Balance by** applies to **Shuffled** only. **In list order** walks through the list and wraps round; with **Not within a session** it starts again from the top at each visit, and with **Not until all are shown (whole study)** it carries on from where the last visit stopped.
 

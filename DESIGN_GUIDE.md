@@ -48,6 +48,7 @@ Three ideas run through everything:
 | Find duplicated screens and link them | Scanner & display | What's on screen |
 | Build a trial: phases, durations, layers, keys | Trial types | Phases, On screen |
 | Choose a trial type's list, order, repeats, balance | Trial types | Prompts |
+| Draw only some categories or one set | Trial types | Prompts › **Only items where**, **And where…** |
 | Mark the phases you will analyse | Trial types | each phase: **Model this phase in the HRF analysis** |
 | See overlap between trials | Trial types | Predicted response |
 | Build a run: blocks, mix, rests, lead-in/out | Runs | Blocks |
@@ -76,7 +77,7 @@ Write down every kind of trial: each task, each control, each held-out set that 
 
 ### 2. Build the prompt lists
 
-One list per pool of stimuli. Give it a column for everything that varies or that you will balance or filter on: the text, a picture, the answer, a category. A trial type can use **Only items where** to take part of a list, so held-out sets and training sets can share one list. Items already used are tracked per list, so two trial types drawing from one list never repeat an item between them.
+One list per pool of stimuli. Give it a column for everything that varies or that you will balance or filter on: the text, a picture, the answer, a category, which set an item belongs to. Trial types then take the part of the list they need with filter rows. See [Categories, sets and filter rows](#categories-sets-and-filter-rows).
 
 ### 3. Build the trial types
 
@@ -123,6 +124,72 @@ On **Days**, add participants and press **Auto-fill**, or book visits by hand. A
 ### 10. Look at the draw, lock it, publish
 
 Open the **Generated order** card on a run or session and read what will actually play. When you are happy, press **Lock this seed** (or **Shuffle** in Report › Locked order). Then **Publish** in Report. See [From design to scanner](#from-design-to-scanner).
+
+## Categories, sets and filter rows
+
+### Describe each item with columns
+
+Keep every stimulus of one kind in one list, and describe each item with columns rather than splitting it into many lists. One column per question you will ask of an item:
+
+| Column | Says | Used for |
+|---|---|---|
+| `category` | what kind of item it is | which trial type draws it, or **Balance by** for variety |
+| `answer` | the right answer, if there is one | **Balance by**, and **Expected key** › **From column** for scoring |
+| `set` | which pool it belongs to (`dev`, `held-out 1`, `held-out 2`) | keeping training and test items apart |
+
+For example, a question list of 270 items:
+
+| category | items | answer | set |
+|---|---|---|---|
+| General Knowledge, Arithmetic, Rhyme Judgment, Category | 40 each | yes / no, half each | 28 dev, 6 held-out 1, 6 held-out 2 |
+| Biographical, Emotional | 40 each | blank (no right answer) | 28 dev, 6 held-out 1, 6 held-out 2 |
+| Ambiguous Category | 30 | ambiguous | all dev |
+
+Import it with **Import CSV / paste** on Prompts: the first row names the columns. Renaming a column's key later updates every filter, balance and layer that uses it.
+
+### Filter rows
+
+On a trial type, under **Prompts**:
+
+1. **Only items where** picks a column, then the chips pick its values. An item passes if its value is **any** of the picked chips.
+2. **And where…** adds a row on another column. An item is drawn only if it passes **every** row.
+3. A row with no chips picked lets every item through. **(remove this condition)** in a row's select drops it.
+
+Each chip shows how many items have that value among those the other rows let through, and the line under the rows says how many the trial type draws: "Draws 28 of the list's 270 items." A **(blank)** chip matches items with that column empty.
+
+Two rows are usually enough: one for what kind of item, one for which pool.
+
+| Trial type | Only items where | And where | Draws |
+|---|---|---|---|
+| Q · Arithmetic | category is Arithmetic | set is dev | 28 |
+| Held-out test set 1 · Arithmetic | category is Arithmetic | set is held-out 1 | 6 |
+| Control · No answer | category is General Knowledge, Arithmetic, Rhyme Judgment, Category | set is dev | 112 |
+| A new trial type for the ambiguous items | category is Ambiguous Category | set is dev | 30 |
+
+**Things to fix** reports an error when a row names a column the list no longer has, and a warning when the rows together let no item through.
+
+### One trial type per category, or one for several?
+
+- **One per category** when the category is a condition you will analyse: each trial type's modelled phases are their own regressors, so Arithmetic and Rhyme Judgment can be compared.
+- **One for several** when categories are only variety, as in a control. Pick several chips in the category row and set **Balance by** to `category`, so each category comes up equally often.
+
+### How filters work with Repeats and Balance by
+
+- **Items used are tracked per list, not per trial type.** Two trial types whose rows overlap share that memory, so a dev question shown by a question trial type is not shown again by a control in the same run or visit (under their Repeats). Rows that do not overlap, such as `set is dev` against `set is held-out 1`, never compete for items, which is what keeps test items out of training.
+- **Balance by counts among the filtered items.** Balancing a General Knowledge dev trial type by `answer` alternates its 14 yes and 14 no items.
+- **Blank values count as a value.** Biographical and Emotional items have no answer, so leave **Balance by** empty for them, or balance by `category`. A trial type that mixes them with yes/no categories and balances by `answer` splits three ways: yes, no and blank.
+- **A column with one value has nothing to balance.** Every Ambiguous Category item has the answer `ambiguous`, so balance it by something else or not at all. For scoring, set **Expected key** › **From column: answer** and leave `ambiguous` on **not scored**, or give it its own key.
+
+### Adding a category later
+
+A new category is drawn by nobody until a trial type picks its chip, because filter rows list values explicitly. Adding rows to a list therefore never changes what an existing trial type draws, unless the new rows carry a value that trial type has already ticked. To use a new category:
+
+1. Add its items to the list with the `category`, `answer` and `set` values filled in.
+2. Make a trial type (or duplicate a similar one) and set its rows, for example category is the new one and set is dev.
+3. Decide **Repeats**, **Balance by** and **Expected key** for it.
+4. Put it in a run's blocks, then read the run's **Generated order** to see its items come out.
+
+If some of the new items should be held out for testing, give them `held-out 1` or `held-out 2` in the `set` column before any participant is run, so the held-out trial types can draw them.
 
 ## How randomness works
 
@@ -214,7 +281,7 @@ A seed plus a participant label reproduces every trial exactly. To share an orde
 
 ## Recipes
 
-**A held-out test set, every item equally often.** Put the held-out items in a list (or mark them with a column and use **Only items where**). Give the trial type **Repeats: Not until all are shown (whole study)**. Check the cycle count on Scanner & display › Randomization, and the per-item counts in the Locked order CSV.
+**A held-out test set, every item equally often.** Mark the held-out items in a `set` column and give the trial type a row **And where** set is that value. Give the trial type **Repeats: Not until all are shown (whole study)**. Check the cycle count on Scanner & display › Randomization, and the per-item counts in the Locked order CSV.
 
 **Independent random draws.** **Repeats: Allowed**. Counts will vary from item to item, as they would by chance.
 
