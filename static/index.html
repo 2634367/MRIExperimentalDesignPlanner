@@ -49,13 +49,9 @@
                 data-i18n-attr="aria-label:shortcuts.redo" disabled>
           <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
         </button>
-        <!-- Shown only when saving went wrong (doc.js showSaveState), and how
-             many things are wrong with it (validate.js); the badge leads to
-             the list. -->
+        <!-- Shown only when saving went wrong (doc.js showSaveState). What
+             is wrong with the experiment itself is listed on Overview. -->
         <span id="save-state" class="badge save-state" hidden></span>
-        <a id="problems-badge" class="btn btn-sm problems-badge" href="/experiments" data-nav-link="overview" hidden>
-          <i class="bi bi-exclamation-triangle" aria-hidden="true"></i><span id="problems-count" class="ms-1"></span>
-        </a>
       </div>
     </div>
   </nav>
@@ -82,8 +78,9 @@
             <div id="sidebar-experiment" class="sidebar-experiment" hidden>
               <h3 class="sidebar-heading" id="sidebar-experiment-name"></h3>
               <!-- Two sections: the design itself, then what it is built from and
-                   run on. Scanner cards joins the second while an experiment is open
-                   (Designer.chrome) and sits under Experiments otherwise. -->
+                   run on, ending with Results. Scanner cards joins the second, just
+                   above Results, while an experiment is open (Designer.chrome) and
+                   sits under Experiments otherwise. -->
               <div class="sidebar-section">
                 <h4 class="sidebar-subheading" data-i18n="nav.design_heading"></h4>
                 <a class="nav-link" href="/trials" data-nav="trials"><i class="bi bi-bar-chart-steps" aria-hidden="true"></i><span data-i18n="nav.trials"></span></a>
@@ -91,7 +88,6 @@
                 <a class="nav-link" href="/sessions" data-nav="sessions"><i class="bi bi-calendar3" aria-hidden="true"></i><span data-i18n="nav.sessions"></span></a>
                 <a class="nav-link" href="/order" data-nav="order"><i class="bi bi-list-ol" aria-hidden="true"></i><span data-i18n="nav.order"></span></a>
                 <a class="nav-link" href="/days" data-nav="days"><i class="bi bi-calendar-week" aria-hidden="true"></i><span data-i18n="nav.days"></span></a>
-                <a class="nav-link" href="/results" data-nav="results"><i class="bi bi-clipboard-data" aria-hidden="true"></i><span data-i18n="nav.results"></span></a>
               </div>
               <div id="sidebar-setup" class="sidebar-section">
                 <h4 class="sidebar-subheading" data-i18n="nav.setup_heading"></h4>
@@ -102,6 +98,7 @@
                 <a class="nav-link" href="/settings" data-nav="settings"><i class="bi bi-sliders" aria-hidden="true"></i><span data-i18n="nav.settings"></span></a>
                 <a class="nav-link" href="/report" data-nav="report"><i class="bi bi-file-earmark-text" aria-hidden="true"></i><span data-i18n="nav.report"></span></a>
                 <a class="nav-link" href="/builder" data-nav="builder"><i class="bi bi-grid-1x2" aria-hidden="true"></i><span data-i18n="nav.builder"></span></a>
+                <a class="nav-link" href="/results" data-nav="results"><i class="bi bi-clipboard-data" aria-hidden="true"></i><span data-i18n="nav.results"></span></a>
               </div>
             </div>
             <!-- The card library is the team's, not the experiment's: with no

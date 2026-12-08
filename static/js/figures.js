@@ -169,7 +169,7 @@ const Figures = {
   },
 
   title( svg , pal , text , sub ) {
-    Charts.text( svg , 16 , 22 , text , { "font-size": 14 , "font-weight": 600 , fill: pal.text } );
+    Charts.text( svg , 16 , 22 , text , { "font-size": 14 , "font-weight": 600 , fill: pal.heading || pal.text } );
     if ( sub ) Charts.text( svg , 16 , 38 , sub , { "font-size": 11 , fill: pal.muted } );
   },
 
@@ -182,11 +182,11 @@ const Figures = {
     } , svg );
   },
 
-  phaseParts( doc , tt , tr ) {
+  phaseParts( doc , tt , tr , color ) {
     return tt.phases.map( ( phase ) => {
       const span = Timing.span( phase.duration , tr || doc.scanner.tr );
       return {
-        label: phase.name || "–" , seconds: Math.max( span.mean , 0.05 ) , color: tt.color ,
+        label: phase.name || "–" , seconds: Math.max( span.mean , 0.05 ) , color: color || tt.color ,
         hatched: phase.duration.kind !== "fixed" , sub: Timing.describe( span ).split( " · " )[ 0 ] , phase: phase , span: span ,
       };
     } );
@@ -363,76 +363,184 @@ const Figures = {
 
   // -- a run ---------------------------------------------------------------
 
+  // The run figure is drawn in Wright State's colours whatever the theme or
+  // the trial types' own colours: its frame from ThemePalettes.wsu, and each
+  // trial type one hue of the old planner's trace ramp, by its place in the
+  // experiment's list of trial types.
+  TYPE_RAMP: [ "#046a38" , "#ae8643" , "#1a4f8a" , "#8a3a34" , "#0e7c86" , "#7a3a91" ],
+
+  wsuPalette( light ) {
+    const wsu = ThemePalettes.wsu;
+    const base = Charts.palette( light );
+    if ( base === Charts.LIGHT ) {
+      return Object.assign( {} , base , {
+        text: wsu.black , heading: wsu.dark_green , muted: "#5a6560" , grid: "#e3e1d6" , axis: "#9aa39a" , band: wsu.deep_gold ,
+        quiet: "#b9c0b4" , rest: wsu.beige , tile: wsu.off_white , tileEdge: wsu.faded_gold , series: this.TYPE_RAMP,
+      } );
+    }
+    return Object.assign( {} , base , {
+      background: "#16222b" , text: "#ece9df" , heading: wsu.beige , muted: "#a9b1a8" , grid: "#2a3640" , axis: "#6f7a72" , band: wsu.gold ,
+      quiet: "#6f7a72" , rest: "#8c8550" , tile: "#1b2731" , tileEdge: "#2c3328" , series: this.TYPE_RAMP,
+    } );
+  },
+
+  typeColor( doc , tt ) {
+    const index = tt ? doc.trial_types.findIndex( ( t ) => t.id === tt.id ) : -1;
+    return this.TYPE_RAMP[ Math.max( 0 , index ) % this.TYPE_RAMP.length ];
+  },
+
   runParts( doc , run , info , pal ) {
     const parts = [];
     const add = ( p ) => { if ( p.seconds > 0 ) parts.push( p ); };
-    add( { label: I18n.get( "runs.dummies" ) , short: I18n.get( "figures.dummies_short" ) , seconds: info.dummy * info.tr , muted: true , color: pal.axis } );
-    add( { label: I18n.get( "runs.lead_in" ) , seconds: Timing.leadSpan( run.lead_in , Timing.scan( doc , run ).tr ).mean , muted: true , color: pal.axis } );
+    add( { label: I18n.get( "runs.dummies" ) , short: I18n.get( "figures.dummies_short" ) , seconds: info.dummy * info.tr , muted: true , color: pal.quiet } );
+    add( { label: I18n.get( "runs.lead_in" ) , seconds: Timing.leadSpan( run.lead_in , Timing.scan( doc , run ).tr ).mean , muted: true , color: pal.quiet } );
     let left = run.blocks.reduce( ( n , b ) => n + b.repeat , 0 );
     run.blocks.forEach( ( block , index ) => {
       const blockInfo = info.blocks.find( ( b ) => b.block === block );
       const first = block.mix.length ? Timing.trialTypeById( doc , block.mix[ 0 ].trial_type ) : null;
       for ( let r = 0; r < block.repeat; r += 1 ) {
-        add( { label: block.name || I18n.get( "runs.block" ) + " " + ( index + 1 ) , seconds: blockInfo.one.mean , color: first ? first.color : pal.series[ 0 ] , block: block , first: r === 0 && index === 0 } );
+        add( { label: block.name || I18n.get( "runs.block" ) + " " + ( index + 1 ) , seconds: blockInfo.one.mean , color: this.typeColor( doc , first ) , block: block , first: r === 0 && index === 0 } );
         left -= 1;
-        if ( left > 0 && block.rest_after.seconds > 0 ) add( { label: I18n.get( "runs.rest_short" ) , seconds: block.rest_after.seconds , muted: true , color: pal.axis } );
+        if ( left > 0 && block.rest_after.seconds > 0 ) add( { label: I18n.get( "runs.rest_short" ) , seconds: block.rest_after.seconds , muted: true , color: pal.rest } );
       }
     } );
-    add( { label: I18n.get( "runs.lead_out" ) , seconds: Timing.leadSpan( run.lead_out , Timing.scan( doc , run ).tr ).mean , muted: true , color: pal.axis } );
+    add( { label: I18n.get( "runs.lead_out" ) , seconds: Timing.leadSpan( run.lead_out , Timing.scan( doc , run ).tr ).mean , muted: true , color: pal.quiet } );
     return parts;
   },
 
+  // The trial types a run uses, in the experiment's order.
+  runTypes( doc , info ) {
+    return doc.trial_types.filter( ( tt ) => info.counts[ tt.id ] > 0 );
+  },
+
+  // Key numbers for the tiles across the top of the run figure.
+  runFacts( doc , run , info ) {
+    const t = ( key ) => I18n.get( "figures." + key );
+    const lead = Timing.leadSpan( run.lead_in , info.tr ).mean;
+    const inBlocks = run.blocks.reduce( ( s , block ) => {
+      const blockInfo = info.blocks.find( ( b ) => b.block === block );
+      return s + blockInfo.one.mean * block.repeat;
+    } , 0 );
+    const repeats = run.blocks.reduce( ( n , b ) => n + b.repeat , 0 );
+    const jittered = info.total.max - info.total.min > 1e-6;
+    const volumes = info.volumes.min === info.volumes.max ? String( info.volumes.max ) : info.volumes.min + "–" + info.volumes.max;
+    return [
+      { label: t( "fact_length" ) , value: Timing.clock( info.total.mean ) , sub: jittered ? t( "fact_length_range" ).replace( "{min}" , Timing.clock( info.total.min ) ).replace( "{max}" , Timing.clock( info.total.max ) ) : t( "fact_length_fixed" ) },
+      { label: t( "fact_volumes" ) , value: volumes , sub: t( "fact_tr" ).replace( "{tr}" , Charts.number( info.tr ) ) },
+      { label: t( "fact_dummies" ) , value: String( info.dummy ) , sub: t( "fact_seconds" ).replace( "{s}" , Charts.number( info.dummy * info.tr ) ) },
+      { label: t( "fact_first" ) , value: Timing.clock( info.dummy * info.tr + lead ) , sub: t( "fact_first_sub" ) },
+      { label: t( "fact_trials" ) , value: String( info.trials ) , sub: t( "fact_trials_sub" ).replace( "{n}" , repeats ) },
+      { label: t( "fact_share" ) , value: info.total.mean > 0 ? Math.round( inBlocks / info.total.mean * 100 ) + "%" : "–" , sub: t( "fact_share_sub" ) },
+    ];
+  },
+
+  // Tiles in rows across the full width from y; returns the y below them.
+  tiles( svg , pal , facts , w , y ) {
+    const gap = 8;
+    const columns = w >= 760 ? facts.length : Math.ceil( facts.length / 2 );
+    const tw = ( w - 32 - gap * ( columns - 1 ) ) / columns;
+    const th = 52;
+    facts.forEach( ( fact , i ) => {
+      const left = 16 + ( i % columns ) * ( tw + gap );
+      const top = y + Math.floor( i / columns ) * ( th + gap );
+      Charts.node( "rect" , { x: left , y: top , width: tw , height: th , rx: 4 , fill: pal.tile , stroke: pal.tileEdge } , svg );
+      Charts.node( "rect" , { x: left , y: top , width: 3 , height: th , rx: 1.5 , fill: pal.band } , svg );
+      Charts.text( svg , left + 11 , top + 15 , fact.label.toUpperCase() , { fill: pal.muted , "font-size": 9 , "font-weight": 600 , "letter-spacing": 0.6 } );
+      Charts.text( svg , left + 11 , top + 34 , fact.value , { fill: pal.heading , "font-size": 16 , "font-weight": 700 } );
+      if ( fact.sub ) Charts.text( svg , left + 11 , top + 46 , fact.sub , { fill: pal.muted , "font-size": 9 } );
+    } );
+    return y + Math.ceil( facts.length / columns ) * ( th + gap ) - gap;
+  },
+
+  // Facts across the top; the run to scale; one repeat of the first block
+  // trial by trial; then every trial type the run uses, phase by phase, on
+  // one shared scale so their lengths compare.
   run( doc , run , light , size ) {
-    const pal = Charts.palette( light );
+    const pal = this.wsuPalette( light );
     const w = Math.max( this.MIN_WIDTH , Math.round( size || this.WIDTH ) );
-    const h = 330;
-    const svg = Charts.svg( w , h , pal );
+    const svg = Charts.svg( w , 400 , pal );
     const hatch = this.hatch( svg , pal );
+    const inkHatch = this.hatch( svg , pal , pal.text );
     const info = Timing.run( doc , run );
     this.title( svg , pal , run.name || I18n.get( "runs.unnamed" ) , I18n.get( "figures.run_sub" )
       .replace( "{trials}" , info.trials ).replace( "{length}" , Timing.clock( info.total.mean ) ).replace( "{tr}" , info.tr ).replace( "{volumes}" , info.volumes.max ) );
-    const x = 90;
+    const x = 112;
     const width = w - x - 16;
-    const label = ( y , text ) => Charts.text( svg , 16 , y , text , { fill: pal.muted , "font-size": 11 , "font-weight": 600 } );
+    const label = ( y , text ) => Charts.text( svg , 16 , y , text , { fill: pal.heading , "font-size": 11 , "font-weight": 600 } );
+    let y = this.tiles( svg , pal , this.runFacts( doc , run , info ) , w , 52 );
 
-    label( 84 , I18n.get( "figures.row_run" ) );
+    // A key to the trial types and what in them is jittered.
+    const types = this.runTypes( doc , info );
+    const keyEntries = types.map( ( tt ) => ( {
+      color: this.typeColor( doc , tt ) ,
+      text: I18n.get( "figures.key_type" ).replace( "{name}" , tt.name || I18n.get( "trials.unnamed" ) ).replace( "{count}" , info.counts[ tt.id ] ).replace( "{length}" , Timing.clock( Timing.trial( doc , tt , info.tr ).mean ) ),
+    } ) );
+    // One entry per jittered phase name and range: in one type's colour, or
+    // neutral when several types share it.
+    const jitter = new Map();
+    types.forEach( ( tt ) => tt.phases.forEach( ( phase ) => {
+      if ( phase.duration.kind === "fixed" ) return;
+      const text = I18n.get( "figures.key_jitter_phase" ).replace( "{phase}" , phase.name || "–" ).replace( "{range}" , Timing.describe( Timing.span( phase.duration , info.tr ) ) );
+      const entry = jitter.get( text );
+      if ( entry ) entry.color = entry.color === this.typeColor( doc , tt ) ? entry.color : pal.quiet;
+      else jitter.set( text , { color: this.typeColor( doc , tt ) , hatched: true , pattern: inkHatch , text: text } );
+    } ) );
+    jitter.forEach( ( entry ) => keyEntries.push( entry ) );
+    const keyRows = this.legendRows( keyEntries , w );
+    this.legend( svg , pal , hatch , keyRows , y + 12 );
+    y += 12 + keyRows.length * 18 + 10;
+
+    // The run.
     const runParts = this.runParts( doc , run , info , pal );
-    const placedRun = this.strip( svg , pal , hatch , x , 62 , width , 36 , runParts );
-    this.ruler( svg , pal , x , 102 , width , runParts.reduce( ( s , p ) => s + p.seconds , 0 ) );
+    label( y + 22 , I18n.get( "figures.row_run" ) );
+    const placedRun = this.strip( svg , pal , hatch , x , y , width , 36 , runParts );
+    this.ruler( svg , pal , x , y + 40 , width , runParts.reduce( ( s , p ) => s + p.seconds , 0 ) );
+    const runBottom = y + 36;
+    y += 92;
 
     // One repeat of the first block, trial by trial, in the order the mix
     // lists them (the real order is drawn per run).
     const firstBlock = placedRun.find( ( p ) => p.part.first );
-    if ( !firstBlock ) return svg;
-    const block = firstBlock.part.block;
-    const trialParts = [];
-    block.mix.forEach( ( entry ) => {
-      const tt = Timing.trialTypeById( doc , entry.trial_type );
-      if ( !tt ) return;
-      for ( let k = 0; k < entry.count; k += 1 ) trialParts.push( { label: "" , seconds: Timing.trial( doc , tt , info.tr ).mean , color: tt.color , tt: tt } );
-    } );
-    label( 174 , I18n.get( "figures.row_block" ) );
-    this.connector( svg , pal , firstBlock.x0 , firstBlock.x1 , 98 , x , x + width , 154 );
-    const placedBlock = this.strip( svg , pal , hatch , x , 154 , width , 30 , trialParts );
-    if ( !placedBlock.length ) return svg;
+    if ( firstBlock ) {
+      const trialParts = [];
+      firstBlock.part.block.mix.forEach( ( entry ) => {
+        const tt = Timing.trialTypeById( doc , entry.trial_type );
+        if ( !tt ) return;
+        for ( let k = 0; k < entry.count; k += 1 ) trialParts.push( { label: "" , seconds: Timing.trial( doc , tt , info.tr ).mean , color: this.typeColor( doc , tt ) } );
+      } );
+      if ( trialParts.length ) {
+        label( y + 19 , I18n.get( "figures.row_block" ) );
+        this.connector( svg , pal , firstBlock.x0 , firstBlock.x1 , runBottom , x , x + width , y );
+        this.strip( svg , pal , hatch , x , y , width , 30 , trialParts );
+        y += 30 + 30;
+      }
+    }
 
-    const tt = placedBlock[ 0 ].part.tt;
-    label( 264 , I18n.get( "figures.row_trial" ) );
-    this.connector( svg , pal , placedBlock[ 0 ].x0 , placedBlock[ 0 ].x1 , 184 , x , x + width , 240 );
-    const phases = this.phaseParts( doc , tt , info.tr );
-    this.strip( svg , pal , hatch , x , 240 , width , 40 , phases );
-    this.ruler( svg , pal , x , 284 , width , phases.reduce( ( s , p ) => s + p.seconds , 0 ) , I18n.get( "figures.seconds_mean" ) );
-    // A key to the trial types in the block.
-    let kx = x;
-    const seen = new Set();
-    trialParts.forEach( ( p ) => {
-      if ( seen.has( p.tt.id ) ) return;
-      seen.add( p.tt.id );
-      Charts.node( "rect" , { x: kx , y: 196 , width: 10 , height: 10 , rx: 2 , fill: p.tt.color } , svg );
-      const name = p.tt.name || I18n.get( "trials.unnamed" );
-      Charts.text( svg , kx + 14 , 205 , name , { fill: pal.muted , "font-size": 10 } );
-      kx += 26 + name.length * 5.8;
-    } );
+    // Every trial type the run uses, against the longest one's mean.
+    if ( types.length ) {
+      label( y - 6 , I18n.get( "figures.row_trial" ) );
+      const longest = Math.max( ...types.map( ( tt ) => this.phaseParts( doc , tt , info.tr ).reduce( ( s , p ) => s + p.seconds , 0 ) ) , 1e-9 );
+      const chars = Math.floor( ( x - 30 - 8 ) / 6.2 );
+      types.forEach( ( tt ) => {
+        const color = this.typeColor( doc , tt );
+        const phases = this.phaseParts( doc , tt , info.tr , color );
+        const seconds = phases.reduce( ( s , p ) => s + p.seconds , 0 );
+        const name = tt.name || I18n.get( "trials.unnamed" );
+        Charts.node( "rect" , { x: 16 , y: y + 10 , width: 10 , height: 10 , rx: 2 , fill: color } , svg );
+        const text = Charts.text( svg , 31 , y + 19 , name.length > chars ? name.slice( 0 , chars - 1 ) + "…" : name , { fill: pal.text , "font-size": 11 } );
+        Charts.node( "title" , {} , text ).textContent = name;
+        this.strip( svg , pal , hatch , x , y , width * ( seconds / longest ) , 30 , phases );
+        Charts.text( svg , x + width * ( seconds / longest ) + 4 , y + 19 , seconds / longest < 0.9 ? Charts.number( Math.round( seconds * 10 ) / 10 ) + " s" : "" , { fill: pal.muted , "font-size": 10 } );
+        y += 38;
+      } );
+      this.ruler( svg , pal , x , y - 4 , width , longest , I18n.get( "figures.seconds_mean" ) );
+      y += 34;
+    }
+
+    const h = Math.round( y + 4 );
+    svg.setAttribute( "viewBox" , "0 0 " + w + " " + h );
+    svg.setAttribute( "height" , h );
+    svg.querySelector( "rect" ).setAttribute( "height" , h );
     return svg;
   },
 

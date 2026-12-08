@@ -11,6 +11,9 @@ const Overview = {
     const budget = Timing.budget( doc );
     root.replaceChildren();
 
+    // What to fix first: the list each finding links from.
+    root.appendChild( Ui.section( Ui.t( "overview.problems" ) , Designer.problemList( Validate.check( doc ) ) ) );
+
     root.appendChild( Ui.section( Ui.t( "overview.section_experiment" ) , [ Ui.row( [
       Ui.field( "overview.name" , Ui.text( doc.name , ( v ) => {
         if ( !v.trim() ) return Designer.refresh();
@@ -79,7 +82,6 @@ const Overview = {
     totals.appendChild( Dom.el( "div" , { class: "col-md-6" , children: [ Ui.section( Ui.t( "overview.lists_heading" ) , this.listUsage( doc ) , { extra: "h-100 mb-0" } ) ] } ) );
     root.appendChild( Dom.el( "div" , { class: "mb-3" , children: [ totals ] } ) );
 
-    root.appendChild( Ui.section( Ui.t( "overview.problems" ) , Designer.problemList( Validate.check( doc ) ) ) );
   },
 
   // Who the exports say this is. Each saves on its own, like the name.
