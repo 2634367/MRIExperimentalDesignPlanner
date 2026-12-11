@@ -350,7 +350,7 @@ def create_my_login_link(request: Request, body: MyLoginLink) -> LoginLinkReply:
     options = key_login_link_options(request, options)
     credential, info = login_tokens.issue_login_link(get_store(request), actor.user.id, options)
     audit(request, KIND_AUTH, "own login link created", {"max_uses": info["max_uses"], "expires_at": info["expires_at"]})
-    return LoginLinkReply(**link_reply(credential, info))
+    return LoginLinkReply(**link_reply(credential, info, actor.user.role))
 
 
 @route(

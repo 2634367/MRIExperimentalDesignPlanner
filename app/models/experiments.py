@@ -12,9 +12,16 @@ stored one has moved on since, the save is refused with the current revision
 and nothing is written, so the person sees "changed somewhere else" instead of
 losing someone's edit.
 
-Access is owner + editors. Anyone else gets "no such experiment", the same as
-for one that does not exist, so ids cannot be probed. Admins get no special
-access: admin here means "decides who gets in", not "reads everyone's work".
+Access is owner + editors, plus every viewer account, which may read (never
+change) every experiment in its instance: a viewer is someone handed a link
+to look round the lab's designs. Anyone else gets "no such experiment", the
+same as for one that does not exist, so ids cannot be probed. Admins get no
+special access: admin here means "decides who gets in", not "reads everyone's
+work". The viewer rule goes by the account's role, not a key's scope, so an
+admin's viewer-scoped key still sees only what the admin can.
+
+Reading is all a viewer gets: security.ViewOnly refuses every write a viewer
+sends before a handler runs, and the writes below check can_edit themselves.
 """
 from __future__ import annotations
 
@@ -138,16 +145,25 @@ def get_experiment(store: Store, experiment_id: str) -> Experiment | None:
     return _live(store.get(BUCKET_EXPERIMENTS, experiment_id))
 
 
+def reads_every_experiment(store: Store, user_id: int) -> bool:
+    """Whether this account is a viewer, who may read every experiment."""
+    from app.models.users import ROLE_VIEWER, get_user
+
+    user = get_user(store, user_id)
+    return user is not None and user.role == ROLE_VIEWER
+
+
 def experiment_for(store: Store, experiment_id: str, user_id: int) -> Experiment:
     experiment = get_experiment(store, experiment_id)
-    if experiment is None or not experiment.can_edit(user_id):
+    if experiment is None or not (experiment.can_edit(user_id) or reads_every_experiment(store, user_id)):
         raise NoSuchExperimentError()
     return experiment
 
 
 def list_for_user(store: Store, user_id: int) -> list[Experiment]:
     found = [_live(record) for _, record in store.all(BUCKET_EXPERIMENTS)]
-    mine = [experiment for experiment in found if experiment is not None and experiment.can_edit(user_id)]
+    every = reads_every_experiment(store, user_id)
+    mine = [experiment for experiment in found if experiment is not None and (every or experiment.can_edit(user_id))]
     return sorted(mine, key=lambda experiment: experiment.updated_at, reverse=True)
 
 

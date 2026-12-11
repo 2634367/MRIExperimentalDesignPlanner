@@ -72,7 +72,7 @@ const Experiments = {
   render( root ) {
     root.replaceChildren();
     root.appendChild( Ui.muted( Ui.t( "experiments.description" ) ) );
-    root.appendChild( Ui.section( Ui.t( "experiments.section_new" ) , this.newForm() ) );
+    if ( !Ui.viewOnly() ) root.appendChild( Ui.section( Ui.t( "experiments.section_new" ) , this.newForm() ) );
     root.appendChild( Ui.section( Ui.t( "experiments.section_list" ) , this.table() ) );
     if ( Doc.isOpen() ) root.appendChild( this.currentCard() );
   },
@@ -130,7 +130,7 @@ const Experiments = {
       } );
       const actions = Dom.el( "div" , { class: "row-actions" } );
       actions.appendChild( Ui.button( isOpen ? Ui.t( "experiments.is_open" ) : Ui.t( "experiments.open" ) , "box-arrow-in-right" , () => this.open( row.id , "overview" ) , { small: true , disabled: isOpen } ) );
-      actions.appendChild( Ui.icon( "files" , Ui.t( "ui.duplicate" ) , async () => {
+      if ( !Ui.viewOnly() ) actions.appendChild( Ui.icon( "files" , Ui.t( "ui.duplicate" ) , async () => {
         try {
           await Doc.flush();
           const copy = await Api.duplicateExperiment( row.id , ( row.name || "" ) + " " + Ui.t( "ui.copy_suffix" ) );

@@ -35,8 +35,14 @@ const Ui = {
     window.scrollTo( 0 , scroll );
   },
 
+  // A share link's page, or a viewer's account, which reads every experiment
+  // and changes none: inputs are disabled and edit-only buttons hidden.
   readOnly() {
-    return Doc.readOnly;
+    return Doc.readOnly || this.viewOnly();
+  },
+
+  viewOnly() {
+    return typeof App !== "undefined" && Boolean( App.currentUser ) && App.currentUser.role === "viewer";
   },
 
   // label + control, as a Bootstrap grid column.

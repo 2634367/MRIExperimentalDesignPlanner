@@ -425,14 +425,16 @@ def command_create_login(store: db.Store, cfg: config.Config, args: argparse.Nam
     options = link_options(cfg, args)
     user = users.create_user(store, args.name, args.role)
     credential, info = login_tokens.issue_login_link(store, user.id, options)
-    bootstrap.print_login_link(cfg, f"{user.role} #{user.id} {user.display_name!r}", credential, info)
+    bootstrap.print_login_link(cfg, f"{user.role} #{user.id} {user.display_name!r}", credential, info,
+                               opens=user.role == users.ROLE_VIEWER)
 
 
 def command_reissue_login(store: db.Store, cfg: config.Config, args: argparse.Namespace) -> None:
     user = require_user(store, args.user_id)
     options = link_options(cfg, args)
     credential, info = login_tokens.issue_login_link(store, user.id, options)
-    bootstrap.print_login_link(cfg, f"{user.role} #{user.id} {user.display_name!r}", credential, info)
+    bootstrap.print_login_link(cfg, f"{user.role} #{user.id} {user.display_name!r}", credential, info,
+                               opens=user.role == users.ROLE_VIEWER)
 
 
 def command_list_users(store: db.Store, cfg: config.Config, args: argparse.Namespace) -> None:

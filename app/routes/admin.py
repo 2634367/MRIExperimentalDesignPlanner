@@ -181,12 +181,15 @@ class LoginLinkReply(Reply):
     unlimited: bool
 
 
-def link_reply(credential: str, info: dict) -> dict[str, Any]:
+def link_reply(credential: str, info: dict, role: str = "") -> dict[str, Any]:
+    """role is the account's. A viewer's link ends in ?open, and the page
+    signs in as soon as it loads instead of asking for a click: whoever has
+    it just looks round, read-only (static/js/app.js renderLoginConfirm)."""
     expires_in = 0
     if info["expires_at"] is not None:
         expires_in = max(0, round((from_iso(info["expires_at"]) - utc_now()).total_seconds()))
     return {
-        "login_path": f"/login/{credential}",
+        "login_path": f"/login/{credential}" + ("?open" if role == users.ROLE_VIEWER else ""),
         "expires_in_seconds": expires_in,
         "expires_at": info["expires_at"],
         "max_uses": info["max_uses"],
@@ -261,7 +264,7 @@ def create_user(request: Request, body: CreateUser) -> CreateUserReply:
     credential, info = login_tokens.issue_login_link(store, user.id, options)
     audit(request, KIND_ADMIN, "user created", {"user_id": user.id, "name": user.display_name, "role": user.role})
     request.app.state.webhooks.emit(get_store(request), webhooks.EVENT_USER_CREATED, {"user_id": user.id, "display_name": user.display_name, "role": user.role}, actor=webhook_actor(request))
-    return CreateUserReply(user_id=user.id, **link_reply(credential, info))
+    return CreateUserReply(user_id=user.id, **link_reply(credential, info, user.role))
 
 
 class ReissueLogin(UserIDPath):
@@ -305,7 +308,8 @@ def reissue_login(request: Request, body: ReissueLogin) -> LoginLinkReply:
     the worry is that someone else holds the account's credentials, use
     revoke_access first, then reissue."""
     store = get_store(request)
-    if users.get_user(store, body.user_id) is None:
+    target = users.get_user(store, body.user_id)
+    if target is None:
         raise Refused(404, "no such user")
     options = replace(link_options(request, body), actor_id=actor_from(request).user.id)
     # A key reissuing its own account's link is a key asking for a sign-in
@@ -316,7 +320,7 @@ def reissue_login(request: Request, body: ReissueLogin) -> LoginLinkReply:
     with act_on_refusals("reissue a login link for"):
         credential, info = login_tokens.issue_login_link(store, body.user_id, options)
     audit(request, KIND_ADMIN, "login link reissued", {"user_id": body.user_id, "max_uses": info["max_uses"], "expires_at": info["expires_at"]})
-    return LoginLinkReply(**link_reply(credential, info))
+    return LoginLinkReply(**link_reply(credential, info, target.role))
 
 
 class CancelLoginLinkReply(Reply):
@@ -341,7 +345,8 @@ def cancel_login_link(request: Request, body: UserIDPath) -> CancelLoginLinkRepl
 
     An API key may do this, like revoke_access: it only takes a way in away."""
     store = get_store(request)
-    if users.get_user(store, body.user_id) is None:
+    target = users.get_user(store, body.user_id)
+    if target is None:
         raise Refused(404, "no such user")
     with act_on_refusals("cancel the login link of"):
         removed = login_tokens.cancel_login_link(store, body.user_id, actor_from(request).user.id)

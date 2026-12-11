@@ -46,19 +46,20 @@ def ensure_first_admin(manager: instances.Manager, cfg: Config, display_name: st
 DEFAULT_INSTANCE_NAME = "Default"
 
 
-def print_login_link(cfg: Config, label: str, credential: str, info: dict) -> None:
+def print_login_link(cfg: Config, label: str, credential: str, info: dict, opens: bool = False) -> None:
     """The one moment a login credential is ever visible, as one full URL you
     can click. The address is server.public_url when set; without it the
     server only knows its own listen address, which the note under it says
     rather than leaving a confidently wrong host unexplained.
 
     The header says LOGIN LINK whatever the link allows; scripts/login.sh and
-    docker/run.sh find the link by it."""
+    docker/run.sh find the link by it. opens is for a viewer's link, which
+    signs in as soon as the page loads (see admin.link_reply)."""
     lines = [
         RULE,
         f"  LOGIN LINK -- {label}",
         RULE,
-        f"  {cfg.url}/login/{credential}",
+        f"  {cfg.url}/login/{credential}" + ("?open" if opens else ""),
         RULE,
         f"  {login_tokens.describe_link(info)}",
         _link_note(cfg),

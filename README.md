@@ -68,6 +68,8 @@ With no flag, the script uses the local server if it is running, otherwise the d
 
 Inside the app, an admin can add people on Users and Invite links.
 
+A viewer account reads every experiment on the server and changes nothing. Its login link ends in `?open` and signs in as soon as the page loads, with no button to press, so it can be handed out as a plain "look at our designs" link. To make one, add a person on Users with the role Viewer, set Works to Unlimited and Expires to Never, and share the link. A browser already signed in to a non-viewer account is asked before it switches. A viewer's sign-in lasts 14 days idle (`session_ttl_seconds`), and after that opening the same link signs in again. Reissuing or cancelling the link stops it from working.
+
 `scripts/run.bat` and `scripts/login.bat` do the same on Windows.
 
 ### Configuration

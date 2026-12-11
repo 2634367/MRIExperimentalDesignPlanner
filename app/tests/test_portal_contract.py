@@ -8,7 +8,7 @@ from datetime import timedelta
 from app.core.db import BUCKET_SESSIONS, BUCKET_USERS
 from app.models import credentials, login_tokens, to_iso, users, utc_now
 from app.models.sign_in import SignInRules
-from app.models import api_keys
+from app.models import api_keys, experiments
 from app.tests.route_support import RoutesTestCase
 
 
@@ -146,6 +146,23 @@ class ViewerRole(RoutesTestCase):
     def test_a_viewer_reads_and_is_told_so(self) -> None:
         status, me = self.call("GET", "/api/me", cookie=self.viewer_cookie)
         self.assertEqual((status, me["role"]), (200, "viewer"))
+
+    def test_a_viewers_link_opens_by_itself_and_others_do_not(self) -> None:
+        def reissue(user_id: int) -> str:
+            status, reply = self.call("POST", f"/api/admin/users/{user_id}/reissue-login", cookie=self.owner_cookie,
+                                      body={"csrf_token": self.csrf(self.owner_cookie), "max_uses": 0, "expires_in_minutes": 0})
+            self.assertEqual(status, 200, reply)
+            return reply["login_path"]
+        self.assertTrue(reissue(self.viewer.id).endswith("?open"))
+        self.assertNotIn("?", reissue(self.user.id))
+
+    def test_a_viewer_lists_and_opens_everyones_experiments(self) -> None:
+        theirs = experiments.create_experiment(self.store, self.user.id, {"name": "Theirs", "format_version": 1})
+        status, rows = self.call("GET", "/api/experiments", cookie=self.viewer_cookie)
+        self.assertEqual(status, 200)
+        self.assertIn(theirs.id, [row["id"] for row in rows])
+        status, _ = self.call("GET", f"/api/experiments/{theirs.id}", cookie=self.viewer_cookie)
+        self.assertEqual(status, 200)
 
     def test_every_write_is_view_only(self) -> None:
         for path in ("/api/account/rename", "/api/account/login-link", "/api/admin/users"):

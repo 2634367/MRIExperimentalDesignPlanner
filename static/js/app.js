@@ -161,7 +161,17 @@ const App = {
   // button sends, so a chat app's link preview or a mail scanner fetching the
   // URL cannot use it up, and someone already signed in is told they are
   // about to switch accounts rather than being switched silently.
+  //
+  // A viewer's link ends in ?open (see admin.link_reply): it signs in as the
+  // page loads, so whoever is handed it just sees the experiments. It still
+  // asks first in a browser signed in to an account that is not a viewer, so
+  // opening one never silently signs someone out of their own account.
   renderLoginConfirm( me ) {
+    const opens = new URLSearchParams( window.location.search ).has( "open" );
+    if ( opens && ( !me.authenticated || me.role === "viewer" ) ) {
+      this.redeemLogin( null );
+      return;
+    }
     Dom.show( Dom.get( "login-confirm" ) , true );
     if ( me.authenticated ) {
       const warning = I18n.get( "login_confirm.switch_warning" );
@@ -173,27 +183,32 @@ const App = {
     }
 
     const button = Dom.get( "login-confirm-button" );
-    button.addEventListener( "click" , async () => {
-      button.disabled = true;
-      try {
-        const result = await Api.login( this.loginCredential() );
-        if ( result.two_factor ) {
-          TwoFactor.ask( result.challenge );
-          return;
-        }
-        // replace, not assign: the link should not stay in the back button.
-        window.location.replace( "/" );
-      } catch ( error ) {
-        if ( error.status === 400 ) {
-          window.location.replace( "/signed-out/invalid" );
-          return;
-        }
-        // Anything else (rate limited, network) leaves the link unspent,
-        // so let them try again.
-        button.disabled = false;
-        this.showError( error.message );
+    button.addEventListener( "click" , () => this.redeemLogin( button ) );
+  },
+
+  // Spends the link. button is the confirm button, or null when a viewer's
+  // link opened by itself.
+  async redeemLogin( button ) {
+    if ( button ) button.disabled = true;
+    try {
+      const result = await Api.login( this.loginCredential() );
+      if ( result.two_factor ) {
+        TwoFactor.ask( result.challenge );
+        return;
       }
-    } );
+      // replace, not assign: the link should not stay in the back button.
+      window.location.replace( "/" );
+    } catch ( error ) {
+      if ( error.status === 400 ) {
+        window.location.replace( "/signed-out/invalid" );
+        return;
+      }
+      // Anything else (rate limited, network) leaves the link unspent,
+      // so let them try again.
+      if ( button ) button.disabled = false;
+      else Dom.show( Dom.get( "login-confirm" ) , true );
+      this.showError( error.message );
+    }
   },
 
   // Says so on every screen, so nobody wonders why a change was refused and

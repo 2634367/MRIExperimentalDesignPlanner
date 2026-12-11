@@ -114,6 +114,12 @@ const Doc = {
       Dom.toast( I18n.get( "share.read_only" ) , "error" );
       return;
     }
+    // A viewer reads every experiment and changes none (the server refuses
+    // the save), so an edit stops here rather than failing later.
+    if ( Ui.viewOnly() ) {
+      Dom.toast( I18n.get( "app.view_only_body" ) , "error" );
+      return;
+    }
     const settings = options || {};
     const id = this.id;
     const before = this.snapshot();

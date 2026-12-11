@@ -85,6 +85,18 @@ class AccessTest(DesignerTestCase):
         self.assertEqual(experiments.experiment_for(self.store, mine.id, self.bob.id).id, mine.id)
         self.assertEqual([e.id for e in experiments.list_for_user(self.store, self.bob.id)], [mine.id])
 
+    def test_a_viewer_reads_every_experiment_and_changes_none(self) -> None:
+        viewer = users.create_user(self.store, "Vera", users.ROLE_VIEWER)
+        alices = experiments.create_experiment(self.store, self.alice.id, doc("A"))
+        bobs = experiments.create_experiment(self.store, self.bob.id, doc("B"))
+        self.assertEqual(experiments.experiment_for(self.store, alices.id, viewer.id).id, alices.id)
+        self.assertEqual({e.id for e in experiments.list_for_user(self.store, viewer.id)}, {alices.id, bobs.id})
+        with self.assertRaises(NoSuchExperimentError):
+            experiments.save_doc(self.store, alices.id, viewer.id, doc("Changed"), alices.revision)
+        with self.assertRaises(NoSuchExperimentError):
+            experiments.delete_experiment(self.store, bobs.id, viewer.id)
+        self.assertEqual(experiments.get_experiment(self.store, alices.id).name, "A")
+
     def test_editors_cannot_change_editors_or_delete(self) -> None:
         mine = experiments.create_experiment(self.store, self.alice.id, doc())
         experiments.set_editors(self.store, mine.id, self.alice.id, [self.bob.id])

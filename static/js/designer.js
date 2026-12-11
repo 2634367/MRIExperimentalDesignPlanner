@@ -72,6 +72,9 @@ const Designer = {
       this.refresh();
     } );
     await Experiments.load();
+    // The list may have been drawn (by the scanner cards arriving) before its
+    // rows were here; with no experiment to open, nothing else redraws it.
+    this.stale[ Experiments.name ] = true;
     const legacy = this.legacyAddress();
     const where = Nav.where();
     let wanted = legacy.id || this.lastOpened();
@@ -99,6 +102,7 @@ const Designer = {
       const doc = Nav.docScreens.includes( screen );
       window.history.replaceState( null , "" , doc && !Doc.isOpen() ? "/experiments" : Nav.url( screen , legacy.item ) + legacy.card );
     }
+    this.refresh( true );
     Doc.follow();
   },
 
