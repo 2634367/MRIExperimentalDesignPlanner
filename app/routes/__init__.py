@@ -34,12 +34,12 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import BaseRoute, Route
 
-from app.apidocs import ADMIN, KEY_ONLY, OWNER, PUBLIC, SESSION_ONLY
+from app.apidocs import ADMIN, INSTANCE_ADMIN, KEY_ONLY, OWNER, PUBLIC, SESSION_ONLY
 from app.apidocs.route import Declared, declared_of
 from app.core.security import RequireAdmin, RequireLogin, RequireSession
 from app.core.security import Guard
 from app.core.security import RequireAPIKey
-from app.core.security import RequireOwner
+from app.core.security import RequireInstanceAdmin, RequireOwner
 from app.core.live_reload import Watcher
 from app.core.static_files import StaticServer
 from app.routes import (
@@ -48,6 +48,7 @@ from app.routes import (
     api_docs_md,
     api_keys,
     auth,
+    brand,
     calendar,
     experiments,
     figures,
@@ -61,6 +62,7 @@ from app.routes import (
     meta,
     metrics,
     openapi,
+    owner_instances,
     passwords,
     psychopy,
     published,
@@ -168,6 +170,7 @@ MODULES = [
     api_docs_md,
     api_keys,
     auth,
+    brand,
     calendar,
     experiments,
     figures,
@@ -181,6 +184,7 @@ MODULES = [
     meta,
     metrics,
     openapi,
+    owner_instances,
     passwords,
     psychopy,
     published,
@@ -226,8 +230,13 @@ def guards_of(declared: Declared) -> tuple[type, ...]:
         if op.role == ADMIN:
             guards.append(RequireAdmin)
     elif op.access != PUBLIC:
-        guards.append(RequireAdmin if op.role == ADMIN else RequireOwner if op.role == OWNER else RequireLogin)
-    if op.access == SESSION_ONLY and op.role != OWNER:
+        guards.append(
+            RequireAdmin if op.role == ADMIN
+            else RequireOwner if op.role == OWNER
+            else RequireInstanceAdmin if op.role == INSTANCE_ADMIN
+            else RequireLogin
+        )
+    if op.access == SESSION_ONLY and op.role not in (OWNER, INSTANCE_ADMIN):
         guards.append(RequireSession)
     guards.extend(declared.use)
     return tuple(guards)
@@ -307,6 +316,9 @@ def build_routes(static_server: StaticServer, live_reload: Watcher | None = None
         # person confirms. See auth.py and join.py.
         Route("/login/{credential:path}", static_server.serve_login_page),
         Route("/join/{credential:path}", static_server.serve_join_page),
+        # An instance's sign-in address: the same page, with the password form
+        # set to that scope (spec INST-18).
+        Route("/i/{scope}", auth.instance_sign_in_page(static_server)),
         # The readable API and MCP references (app/routes/api_docs_md.py).
         Route("/docs/{page:path}", static_server.serve_docs_page),
     ]
@@ -326,6 +338,9 @@ def build_routes(static_server: StaticServer, live_reload: Watcher | None = None
         Route("/s/{credential}", static_server.serve_login_page),
         Route("/s/{credential}/{screen}", static_server.serve_share_page),
         Route("/s/{credential}/{screen}/{item}", static_server.serve_share_page),
+        # The icons, the manifest and /js/brand.js, worked out from app.name,
+        # app.accent and app.initials (app/routes/brand.py).
+        *brand.routes(static_server.root),
         # Any other /api/ path is a JSON 404, never the app page.
         Route("/api/{rest:path}", meta.unknown_api),
         # Catch-all static serving. Must stay last -- it matches every

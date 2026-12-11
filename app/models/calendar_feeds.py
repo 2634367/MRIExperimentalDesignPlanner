@@ -21,7 +21,7 @@ from app.core import encryption
 from app.core.db import BUCKET_CALENDAR_FEEDS, BUCKET_EXPERIMENTS, Record, Store
 from app.models import from_iso, to_iso, utc_now
 from app.models.experiments import Experiment, get_experiment
-from app.models.sessions import split_credential
+from app.models.sessions import join_credential, split_credential
 
 LABEL_MAX = 80
 FEEDS_PER_EXPERIMENT_MAX = 100
@@ -125,7 +125,7 @@ def issue_feed(store: Store, experiment: Experiment, kind: str, participant: str
         created_at=utc_now(),
     )
     store.put(BUCKET_CALENDAR_FEEDS, feed.id, feed.to_record())
-    return f"{feed.id}.{secret}", feed
+    return join_credential(store, feed.id, secret), feed
 
 
 def participants_of(doc: object) -> list[dict]:
@@ -151,7 +151,7 @@ def revoke_feed(store: Store, experiment_id: str, feed_id: str) -> bool:
 
 
 def load_feed(store: Store, credential: object) -> tuple[CalendarFeed, Experiment]:
-    parts = split_credential(credential.strip().strip("/")) if isinstance(credential, str) else None
+    parts = split_credential(store, credential.strip().strip("/")) if isinstance(credential, str) else None
     record = None if parts is None else store.get(BUCKET_CALENDAR_FEEDS, parts[0])
     if record is None:
         raise FeedInvalidError()

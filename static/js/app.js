@@ -14,6 +14,48 @@
 const App = {
   currentUser: null,
 
+  // admin and instance_admin both have an admin's powers (spec INST-25).
+  isAdminRole( role ) {
+    return role === "admin" || role === "instance_admin";
+  },
+
+  isAdmin( me ) {
+    return this.isAdminRole( me.role );
+  },
+
+  // The owner inside an instance (spec INST-21): signed in from the Instances
+  // screen, with no password, PIN, two-factor or login link of its own.
+  isSeat( me ) {
+    return me.kind === "owner";
+  },
+
+  // Whether this page shows the instance's own admin screens: an admin,
+  // inside an instance (control has none).
+  inInstanceAdmin() {
+    return Boolean( this.currentUser ) && this.isAdmin( this.currentUser ) && this.currentUser.scope !== "c";
+  },
+
+  // The ladder, as the server keeps it (spec INST-26): nobody acts on the
+  // owner; only the owner on an instance admin; an instance admin or the
+  // owner on an admin; any admin on a user or a viewer. The server checks
+  // again; this only decides which buttons to offer.
+  mayManage( user ) {
+    const me = this.currentUser;
+    if ( user.owner ) return false;
+    if ( me.is_owner ) return true;
+    if ( user.role === "instance_admin" ) return false;
+    if ( user.role === "admin" ) return me.account_role === "instance_admin";
+    return true;
+  },
+
+  // The roles the Users screen's picker offers: instance_admin is the
+  // owner's to give.
+  rolesOffered() {
+    const roles = [ "user" , "viewer" , "admin" ];
+    if ( this.currentUser.is_owner ) roles.push( "instance_admin" );
+    return roles;
+  },
+
   async init() {
     try {
       await I18n.load();
@@ -189,6 +231,7 @@ const App = {
     this.showAnnouncement( me );
     Dom.get( "announcement-dismiss" ).addEventListener( "click" , () => this.onDismissAnnouncement() );
     Dom.show( Dom.get( "app-nav" ) , true );
+    this.showViewOnly( me );
     this.labelAccount();
     ThemeEditor.init( me );
     Shortcuts.signedIn( me );
@@ -196,6 +239,7 @@ const App = {
 
     Dom.onSubmit( Dom.get( "rename-form" ) , this.onRename.bind( this ) );
     Dom.get( "logout-button" ).addEventListener( "click" , this.onLogout.bind( this ) );
+    Dom.show( Dom.get( "my-link-panel" ) , !this.isSeat( me ) );
     Dom.onPress( Dom.get( "my-link-button" ) , this.onMyLoginLink.bind( this ) );
     Dom.get( "my-link-cancel-button" ).addEventListener( "click" , this.onCancelMyLoginLink.bind( this ) );
     this.showMyLiveLink( me.login_link );
@@ -214,18 +258,18 @@ const App = {
     const loading = [];
     loading.push( Keys.init( me ) );
     loading.push( Portal.init( me ) );
-    Mcp.init( me );
     loading.push( Devices.init() );
-    loading.push( Files.init( me ) );
     About.init( me );
+    loading.push( Instances.init( me ) );
+    // The owner's control session holds no instance's data: no files, no
+    // MCP, no accounts but the owner's (spec INST-8).
+    const inControl = me.scope === "c";
+    if ( !inControl ) {
+      Mcp.init( me );
+      loading.push( Files.init( me ) );
+    }
 
-    // A viewer looks and changes nothing: the server refuses every write with
-    // 403 view_only, so the controls that would write (data-write) are hidden
-    // and a badge says why.
-    document.documentElement.toggleAttribute( "data-view-only" , me.role === "viewer" );
-    Dom.show( Dom.get( "view-only-badge" ) , me.role === "viewer" );
-
-    if ( me.role === "admin" ) {
+    if ( this.isAdmin( me ) && !inControl ) {
       Dom.show( Dom.get( "admin-panel" ) , true );
       LoginLinks.fill( Dom.get( "new-uses" ) , Dom.get( "new-expires" ) );
       Dom.onSubmit( Dom.get( "create-user-form" ) , this.onCreateUser.bind( this ) );
@@ -234,10 +278,12 @@ const App = {
       Pager.search( "users-table" , "users-search" , () => this.refreshUsers() );
       Dom.get( "user-sessions-close" ).addEventListener( "click" , () => Devices.closeFor() );
       Pager.sortable( "users-table" , () => this.refreshUsers() );
-      // Only the owner gets the Logs, Jobs, Webhooks and Settings screens; each init
-      // checks is_owner.
       loading.push( this.refreshUsers() );
       loading.push( Invites.init( me ) );
+    }
+    if ( this.isAdmin( me ) ) {
+      // Only the owner gets the Jobs, Webhooks and Settings screens, and the
+      // owner and instance admins the Logs; each init checks.
       loading.push( Logs.init( me ) );
       loading.push( Jobs.init( me ) );
       loading.push( Webhooks.init( me ) );
@@ -258,7 +304,12 @@ const App = {
     Dom.show( Dom.get( "app-loading" ) , false );
 
     // The experiment designer: its screens, and the experiment last open.
-    await Designer.init( me );
+    // Not in control, which holds no instance's experiments or cards.
+    if ( !inControl ) await Designer.init( me );
+    else {
+      Dom.show( document.querySelector( '.view[data-view="experiments"]' ) , false );
+      Nav.fallback = "account";
+    }
 
     // Last, so the sidebar offers exactly the screens the lines above un-hid.
     Nav.init();
@@ -303,7 +354,7 @@ const App = {
   // The sidebar's Account entry names who is signed in on its second line.
   labelAccount() {
     const user = this.currentUser;
-    Dom.text( Dom.get( "sidebar-user" ) , user.display_name + " (" + user.role + ")" );
+    Dom.text( Dom.get( "sidebar-user" ) , user.display_name + " (" + ( I18n.get( "admin.role_" + user.role ) || user.role ) + ")" );
   },
 
   // A fresh link for this account, to open on another device: once, or
@@ -322,7 +373,7 @@ const App = {
     Qr.hide( Dom.get( "my-link-qr" ) );
     Dom.show( Dom.get( "my-link-box" ) , true );
     await this.refreshMyLiveLink();
-    if ( this.currentUser.role === "admin" ) await this.refreshUsers();
+    if ( this.inInstanceAdmin() ) await this.refreshUsers();
   },
 
   // The link this account could still sign in with, above the button.
@@ -344,7 +395,7 @@ const App = {
       await Api.cancelMyLoginLink();
       this.showMyLiveLink( null );
       Dom.show( Dom.get( "my-link-box" ) , false );
-      if ( this.currentUser.role === "admin" ) await this.refreshUsers();
+      if ( this.inInstanceAdmin() ) await this.refreshUsers();
       Dom.toast( I18n.get( "login_links.my_cancelled_toast" ) , "ok" );
     } catch ( error ) {
       this.showError( error.message );
@@ -402,13 +453,27 @@ const App = {
     if ( App.currentUser.invite_links_enabled !== false ) await Invites.refresh();
   },
 
+  // A viewer may read and change nothing (the server answers 403 view_only).
+  // Every control that writes carries data-write, and style.css hides them
+  // all under <html data-view-only>.
+  showViewOnly( me ) {
+    const viewOnly = me.role === "viewer";
+    document.documentElement.toggleAttribute( "data-view-only" , viewOnly );
+    Dom.show( Dom.get( "view-only-banner" ) , viewOnly );
+    Dom.text( Dom.get( "display-name-text" ) , me.display_name );
+    Dom.show( Dom.get( "display-name-text" ) , viewOnly );
+  },
+
   async refreshUsers() {
     const body = Dom.get( "users-table" ).querySelector( "tbody" );
     await Pager.load( "users-table" , "users" , ( offset ) => Api.listUsers( offset , Pager.params( "users-table" ) ) , function ( user ) {
       const statusKey = user.expired ? "admin.status_expired" : user.disabled ? "admin.status_disabled" : "admin.status_active";
       const statusTone = user.expired ? "warning" : user.disabled ? "secondary" : "success";
 
-      const reissueButton = Dom.el( "button" , {
+      // Links follow the ladder (App.mayManage): nobody reissues the owner's,
+      // and the server refuses the rest anyway.
+      const mayLink = !user.owner && ( user.id === App.currentUser.id || App.mayManage( user ) );
+      const reissueButton = !mayLink ? null : Dom.el( "button" , {
         class: "btn btn-sm btn-outline-secondary",
         text: I18n.get( "admin.reissue_button" ),
         on: { click: async function () {
@@ -426,7 +491,7 @@ const App = {
       } );
 
       // A link they could still use: stop it without making another.
-      const cancelLinkButton = !user.login_link ? null : Dom.el( "button" , {
+      const cancelLinkButton = !user.login_link || !mayLink ? null : Dom.el( "button" , {
         class: "btn btn-sm btn-outline-danger",
         text: I18n.get( "login_links.cancel_button" ),
         on: { click: async function () {
@@ -486,39 +551,35 @@ const App = {
       } );
 
       // Who may change what follows the delete rules, but any admin may make
-      // another. Both ask first and neither can undo: becoming an admin ends
-      // their sessions, which nothing brings back.
-      const mayManage = user.role !== "admin" || App.currentUser.is_owner;
-      // The role picker: admin, user or viewer. Becoming an admin and losing
-      // admin rights each ask with their own words; user and viewer swap with
-      // the plain question.
-      const rolePicker = isProtected || !mayManage ? null : Dom.el( "select" , {
+      // another. The Role column is a picker: admin, user or viewer. Making
+      // or unmaking an admin, or a viewer, asks first; none of it can be
+      // undone from here, since becoming an admin ends their sessions.
+      const mayManage = App.mayManage( user );
+      const ownerLabel = I18n.get( "admin.owner_label" );
+      const roleLabel = ( role ) => I18n.get( "admin.role_" + role ) || role;
+      const roleText = user.owner && ownerLabel !== "" ? roleLabel( user.role ) + " (" + ownerLabel + ")" : roleLabel( user.role );
+      const roleCell = isProtected || !mayManage ? Dom.el( "span" , { text: roleText } ) : Dom.el( "select" , {
         class: "form-select form-select-sm w-auto",
-        attrs: { "aria-label": I18n.get( "admin.role_select_label" ).replace( "{name}" , () => user.display_name ) },
-        children: [ "admin" , "user" , "viewer" ].map( ( role ) => {
-          const option = Dom.el( "option" , { text: I18n.get( "admin.role_" + role ) , attrs: { value: role } } );
-          option.selected = role === user.role;
-          return option;
-        } ),
+        attrs: { "aria-label": I18n.get( "admin.role_picker_label" ).replace( "{name}" , () => user.display_name ) },
+        children: App.rolesOffered().map( ( role ) => Dom.el( "option" , { attrs: { value: role } , text: roleLabel( role ) } ) ),
         on: { change: async function ( event ) {
-          const picker = event.target;
-          const newRole = picker.value;
-          const words = newRole === "admin" ? "admin.make_admin_confirm" : user.role === "admin" ? "admin.make_user_confirm" : "admin.role_confirm";
-          const question = I18n.get( words ).replace( "{name}" , () => user.display_name ).replace( "{role}" , () => newRole );
-          if ( !( await Dom.confirm( question ) ) ) {
-            picker.value = user.role;
+          const picked = event.target.value;
+          const confirmKey = picked === "instance_admin" ? "admin.make_instance_admin_confirm" : picked === "admin" ? "admin.make_admin_confirm" : App.isAdminRole( user.role ) ? "admin.make_user_confirm" : picked === "viewer" ? "admin.make_viewer_confirm" : "";
+          if ( confirmKey !== "" && !( await Dom.confirm( I18n.get( confirmKey ).replace( "{name}" , () => user.display_name ) ) ) ) {
+            event.target.value = user.role;
             return;
           }
           try {
-            await Api.setUserRole( user.id , newRole );
+            await Api.setUserRole( user.id , picked );
             await App.refreshAfterUserChange();
-            Dom.toast( I18n.get( "admin.role_changed_toast" ).replace( "{name}" , () => user.display_name ).replace( "{role}" , newRole ) , "ok" );
+            Dom.toast( I18n.get( "admin.role_changed_toast" ).replace( "{name}" , () => user.display_name ).replace( "{role}" , roleLabel( picked ) ) , "ok" );
           } catch ( error ) {
-            picker.value = user.role;
+            event.target.value = user.role;
             App.showError( error.message );
           }
         } },
       } );
+      if ( roleCell.tagName === "SELECT" ) roleCell.value = user.role;
 
       // Your own name is on the Account screen. It edits in place, and is
       // built with textContent: a display name is user-controlled input.
@@ -540,7 +601,7 @@ const App = {
 
       // Deleting removes the account and everything it held, for good. Any
       // admin may delete a user; only the owner may delete another admin.
-      const canDelete = !isProtected && ( user.role !== "admin" || App.currentUser.is_owner );
+      const canDelete = !isProtected && App.mayManage( user );
       const deleteButton = !canDelete ? null : Dom.el( "button" , {
         class: "btn btn-sm btn-outline-danger",
         text: I18n.get( "admin.delete_button" ),
@@ -557,7 +618,7 @@ const App = {
 
       // Only for someone who lost their phone and recovery codes. Who may
       // reset whom follows the delete rules; the owner's is shell-only.
-      const canReset = user.two_factor && !isProtected && ( user.role !== "admin" || App.currentUser.is_owner );
+      const canReset = user.two_factor && !isProtected && App.mayManage( user );
       const resetButton = !canReset ? null : Dom.el( "button" , {
         class: "btn btn-sm btn-outline-danger",
         text: I18n.get( "admin.reset_two_factor_button" ),
@@ -574,16 +635,16 @@ const App = {
 
       // Where they are signed in, on the server's ladder: nobody else sees the
       // owner's, and only the owner sees another admin's.
-      const seesSessions = App.currentUser.is_owner || user.id === App.currentUser.id || user.role !== "admin";
+      const seesSessions = user.id === App.currentUser.id || App.mayManage( user );
       const sessionsButton = !seesSessions ? null : Dom.el( "button" , {
         class: "btn btn-sm btn-outline-secondary",
         text: I18n.get( "admin.sessions_button" ),
         on: { click: () => Devices.showFor( user ) },
       } );
 
-      // The owner's per-account password switch. Everyone else gets a 404
-      // from the server, so it is not offered.
-      const canBlock = App.currentUser.is_owner && App.currentUser.passwords_enabled;
+      // The per-account password switch of the owner and the instance admins.
+      // Everyone else gets a 404 from the server, so it is not offered.
+      const canBlock = ( App.currentUser.is_owner || App.currentUser.account_role === "instance_admin" ) && App.currentUser.passwords_enabled && App.mayManage( user );
       const passwordButton = !canBlock ? null : Dom.el( "button" , {
         class: "btn btn-sm btn-outline-secondary",
         text: I18n.get( user.password_blocked ? "admin.allow_password_button" : "admin.block_password_button" ),
@@ -595,8 +656,6 @@ const App = {
         } },
       } );
 
-      const ownerLabel = I18n.get( "admin.owner_label" );
-      const roleText = user.owner && ownerLabel !== "" ? user.role + " (" + ownerLabel + ")" : user.role;
 
       // Built with createElement + textContent, never an HTML string: a
       // display name is user-controlled input.
@@ -606,12 +665,12 @@ const App = {
       const status = [ Dom.badge( I18n.get( statusKey ) , statusTone ) ];
       if ( user.two_factor ) status.push( Dom.el( "span" , { class: "ms-1" , children: [ Dom.badge( I18n.get( "admin.two_factor_badge" ) , "secondary" ) ] } ) );
       if ( user.kind === "service" ) status.push( Dom.el( "span" , { class: "ms-1" , children: [ Dom.badge( I18n.get( "admin.service_badge" ) , "info" ) ] } ) );
-      if ( user.expires_at && !user.expired ) status.push( Dom.el( "div" , { class: "small text-body-secondary" , children: [ document.createTextNode( I18n.get( "admin.expires_line" ).split( "{when}" )[ 0 ] ) , Dom.when( user.expires_at ) ] } ) );
+      if ( user.expires_at && !user.expired ) status.push( Dom.el( "div" , { class: "small text-body-secondary" , text: I18n.get( "admin.expires_note" ).replace( "{date}" , () => new Date( user.expires_at ).toLocaleString() ) } ) );
       if ( user.login_link ) status.push( Dom.el( "div" , { class: "small text-body-secondary" , text: LoginLinks.live( user.login_link , "live" ) } ) );
 
       body.appendChild( Dom.el( "tr" , { children: [
         Dom.el( "td" , { children: [ nameCell , username ].filter( Boolean ) } ),
-        Dom.el( "td" , rolePicker ? { children: [ rolePicker ] } : { text: roleText } ),
+        Dom.el( "td" , { children: [ roleCell ] } ),
         Dom.el( "td" , { children: status } ),
         Dom.el( "td" , { class: "text-nowrap" , children: [ Dom.when( user.created_at ) ] } ),
         Dom.el( "td" , { children: [

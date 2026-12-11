@@ -17,6 +17,9 @@ app:
   # The letter in the square before the title. Empty hides the square.
   mark: "W"
   tagline: ""
+  # Shown to an account with the viewer role, above every screen.
+  view_only_badge: "View only"
+  view_only_body: "You can look at everything here, but not change anything."
 
 # The sidebar, one entry per signed-in screen. menu labels the header's
 # button that opens/collapses it.
@@ -51,9 +54,6 @@ nav:
   # Foot of the sidebar, for admins.
   version: "Version {version}"
   account: "Account"
-  # Under the account's name in the sidebar, for a viewer: it can look at
-  # everything and change nothing, and the controls that would are hidden.
-  view_only: "View only"
   appearance: "Appearance"
   shortcuts: "Shortcuts"
   files: "Files"
@@ -66,6 +66,10 @@ nav:
   jobs: "Jobs"
   webhooks: "Webhooks"
   app_settings: "Settings"
+  settings: "Settings"
+  # The owner's control session: every instance.
+  owner_heading: "Owner"
+  instances: "Instances"
 
 # Short confirmations shown as a toast at the bottom of the screen.
 ui:
@@ -85,6 +89,11 @@ ui:
   color: "Color"
   color_auto: "Auto"
   color_auto_help: "Use the display's text color (Scanner & display)"
+  # Sizes, as Dom.size writes them.
+  size_b: "{count} B"
+  size_kb: "{count} KB"
+  size_mb: "{count} MB"
+  size_gb: "{count} GB"
   saved: "Saved."
   copied: "Copied."
   # The ... button on a table row. {name} is the row.
@@ -391,6 +400,7 @@ theme:
   preview_row: "Table row {n}"
   preview_button: "Button"
   preset_default: "Default"
+  preset_mono: "Mono"
   preset_ocean: "Ocean"
   preset_forest: "Forest"
   preset_sepia: "Sepia"
@@ -558,6 +568,8 @@ two_factor:
   step_heading: "Enter your code"
   step_body: "This account has two-factor sign-in on. Enter the code from your authenticator app, or a recovery code."
   step_button: "Sign in"
+  # Shown on Account to the owner inside an instance, which has no two-factor of its own.
+  seat_note: "You are in this instance as its owner. Your two-factor sign-in is on your own account: choose Back to Instances, then Account."
 
 admin:
   empty: "No one to show."
@@ -571,8 +583,9 @@ admin:
   new_name_placeholder: "Their name"
   new_role_label: "Role"
   role_user: "user"
-  role_viewer: "viewer (can only look)"
+  role_viewer: "viewer"
   role_admin: "admin"
+  role_instance_admin: "instance admin"
   create_button: "Create login link"
   link_notice: "{summary}. Send it now: it is shown once and cannot be recovered, and any earlier link for this person has stopped working."
   copy_button: "Copy"
@@ -584,11 +597,8 @@ admin:
   status_active: "active"
   status_disabled: "disabled"
   status_expired: "expired"
-  # Under the status of an account that has an expiry. {when} is the date.
-  expires_line: "expires {when}"
-  # The role picker on each row, and what it asks before changing it.
-  role_select_label: "Role of {name}"
-  role_confirm: "Make {name} {role}? It applies at once. Becoming an admin signs them out everywhere."
+  # {date} is when the account stops working.
+  expires_note: "Account expires {date}"
   two_factor_badge: "2FA"
   service_badge: "Service"
   reissue_button: "New link"
@@ -606,8 +616,12 @@ admin:
   # {name} is replaced with the account's display name.
   reset_two_factor_confirm: "Turn off two-factor sign-in for {name}? Do this only if you are sure it is them asking."
   make_admin_confirm: "Make {name} an admin? They can then manage accounts. This signs them out everywhere and stops their login link, so send them a new link. They can no longer sign in through an invite link."
+  make_instance_admin_confirm: "Make {name} an instance admin? They can then manage every account here, admins included. This signs them out everywhere, so send them a new link."
   make_user_confirm: "Take admin rights from {name}? It applies at once. Their admin API keys drop to user level, and invite links they made stop working until they are an admin again."
   role_changed_toast: "{name} is now: {role}"
+  # The Role column's picker, and the question before a change.
+  role_picker_label: "Role of {name}"
+  make_viewer_confirm: "Make {name} a viewer? They can then look at everything they could before, but change nothing. It applies at once."
   disable_button: "Disable"
   # {name} is replaced with the account's display name. Empty this string to
   # stop asking for confirmation before disabling.
@@ -636,7 +650,7 @@ api_keys:
   name_placeholder: "Bot-1"
   role_label: "Permission"
   role_user: "user"
-  role_viewer: "viewer (can only look)"
+  role_viewer: "viewer (reads only)"
   role_admin: "admin (can manage accounts)"
   # Under the description, with a link to the API reference: api.json in
   # app.repo, or this server's own copy.
@@ -683,6 +697,8 @@ api_keys:
   mint_on_button: "Key minting: on"
   status_mint: "mints keys"
   minted_by: "minted by key {key}"
+  status_agent: "agent key"
+  agent_minted_by: "made through MCP by key {key}"
   mint_confirm: "Let this key mint and revoke API keys for every other account? Whoever holds it can then act as anyone but you, through the keys it makes. Every key it mints is revoked when you revoke this one."
   mint_turned_on: "This key can now mint keys."
   mint_turned_off: "This key can no longer mint keys. The keys it already minted keep working until you revoke this one."
@@ -755,7 +771,7 @@ files:
   usage: "{used} of {quota} used"
   # Under the everyone's files switch. _disk is when the system says what's left.
   usage_all: "{used} stored across every account."
-  usage_all_disk: "{used} stored across every account, {free} free on disk."
+  usage_all_quota: "{used} of {quota} stored across every account."
   # {names} is who failed, {reason} why the last of them did.
   failed_list: "Not uploaded: {names}. {reason}"
   uploaded: "Files uploaded: {count}"
@@ -771,10 +787,6 @@ files:
   empty: "No files yet."
   download_button: "Download"
   delete_button: "Delete"
-  size_b: "{count} B"
-  size_kb: "{count} KB"
-  size_mb: "{count} MB"
-  size_gb: "{count} GB"
 
 # Only offered to non-admin accounts: an admin can never be signed in to
 # through an invite link, so a PIN would protect nothing.
@@ -804,8 +816,8 @@ invite_links:
   uses_label: "Places"
   days_label: "Works for (days)"
   role_label: "Joins as"
-  role_user: "user"
-  role_viewer: "viewer (can only look)"
+  # On a link's row when its people join as viewers.
+  viewer_note: "joins as viewer"
   create_button: "Create invite link"
   link_notice: "Share this link with the group. It is shown once and cannot be recovered. Anyone holding it can join, so switch it off below if it goes somewhere it should not."
   copy_button: "Copy"
@@ -867,7 +879,7 @@ admin_keys:
 # kind_* label both the filter buttons and each row's badge.
 logs:
   heading: "Logs"
-  description: "Everything this app has recorded: every request, every sign-in and admin action, and what people did on the page. Only you, the owner, can see this. Typed values, passwords and links are never recorded."
+  description: "Everything this app has recorded: every request, every sign-in and admin action, and what people did on the page. Only the owner and the instance admins can see it. Typed values, passwords and links are never recorded."
   search_label: "Search"
   search_placeholder: "Search, e.g. status:5xx user:ana -kind:request"
   search_help: "Words match anywhere. Narrow with kind: user: status: path: ip: level: action: — commas mean or (kind:auth,admin), a leading minus excludes."
@@ -890,6 +902,8 @@ logs:
   encrypted: "Encrypted on disk."
   not_encrypted: "Not encrypted on disk."
   dropped: "{count} entries dropped under load since start."
+  # An instance admin's line under the log: its settings are the owner's.
+  used_line: "This log takes {used}."
   no_matches: "Nothing matches."
   # The calendar that picks which day shows. {date} is a day, {count} a number.
   calendar_label: "Pick a day"
@@ -931,6 +945,63 @@ logs:
   anonymous: "signed out"
   via_key: "(API key)"
   via_named_key: "· key {name}"
+
+# The owner's Instances screen (static/js/instances.js; spec 14-instances.md).
+# Only the owner's control session sees it. {name} is an instance's name.
+instances:
+  heading: "Instances"
+  description: "Each instance is a separate set of accounts and data. Nobody in one can see another, or learn that it exists."
+  create_heading: "New instance"
+  name_label: "Name"
+  admin_name_label: "Its first instance admin"
+  admin_name_placeholder: "Instance admin"
+  create_button: "Create instance"
+  created_notice: "{name} is ready. Send this login link to its instance admin now: it is shown once."
+  empty: "No instances yet."
+  table_name: "Instance"
+  table_status: "Status"
+  table_accounts: "Accounts"
+  table_storage: "Storage"
+  table_created: "Created"
+  table_actions: "Actions"
+  status_active: "Active"
+  status_archived: "Archived"
+  status_offline: "Being restored"
+  status_purged: "Deleted"
+  # {free} and {total} are sizes.
+  disk_line: "{free} free of {total} on this server's disk."
+  enter_button: "Open"
+  back_button: "Back to Instances"
+  admins_button: "Instance admins"
+  admins_heading: "Instance admins of {name}"
+  admins_label: "Accounts"
+  admins_help: "Ticked accounts manage everyone in this instance. Unticking one makes it an admin."
+  rename_button: "Rename"
+  rename_heading: "Rename instance"
+  limits_button: "Limits"
+  limits_heading: "Limits for {name}"
+  max_accounts_label: "Most accounts"
+  storage_mb_label: "Most file storage (MB)"
+  requests_label: "Most requests a minute"
+  default_help: "0 uses the server's default."
+  sign_in_button: "Sign-in"
+  sign_in_heading: "Sign-in for {name}"
+  passwords_off_label: "No password sign-in here"
+  invite_links_off_label: "No invite links here"
+  api_keys_off_label: "No API keys here"
+  export_button: "Download"
+  export_heading: "Download {name}"
+  include_key_label: "Include its key"
+  include_key_help: "With its key, the file opens without this server, so anyone holding it can read every account and file in it. Without, only this server can open it."
+  archive_button: "Archive"
+  archive_confirm: "Archive {name}? Everyone in it is signed out and no link or key works. You can bring it back until it is deleted for good."
+  restore_button: "Bring back"
+  legacy_heading: "Links from before instances"
+  legacy_text: "Login links, API keys and browsers from before instances still work, in the instance they were moved into. Turn them off once nobody uses them."
+  legacy_used: "{count} of them used in the last 30 days."
+  legacy_used_none: "None of them used in the last 30 days."
+  legacy_end_button: "Turn them off"
+  legacy_end_confirm: "Turn off every link, key and sign-in from before instances? Anyone still using one will need a new one."
 
 # The Jobs screen (owner only; static/js/jobs.js). A job you add can have a
 # name here, as job_<name> with dashes as underscores; one without shows its
@@ -1022,7 +1093,7 @@ app_settings:
   apply_restart: "Restart"
   apply_restart_help: "Saved now; takes effect when the server restarts."
   apply_scripts: "Scripts"
-  apply_scripts_help: "Read by docker/run.sh the next time it runs."
+  apply_scripts_help: "Read by docker/run.sh or scripts/build.sh the next time they run."
   # {running} is the value the server started with.
   pending_restart: "Saved. The server keeps running with {running} until it restarts."
   default: "Default: {value}"

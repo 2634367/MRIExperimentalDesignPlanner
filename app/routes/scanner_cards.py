@@ -94,7 +94,12 @@ def wrapped_backups(call: Any, body: Any, serve: Callable[[Any, Any], Any]) -> d
     mcp="list_scanner_cards", read_only=True, call=briefed_cards,  # feature:mcp
 )
 def list_cards(request: Request) -> list[ScannerCard]:
-    return [card_reply(card) for card in scanner_cards.list_cards(get_store(request))]
+    store = get_store(request)
+    # An instance made while the server runs has an empty library until
+    # something fills it; the start-up seeding (main.py) only reached the
+    # instances there were then. Seeding is a no-op once a library has cards.
+    scanner_cards.seed_cards(store)
+    return [card_reply(card) for card in scanner_cards.list_cards(store)]
 
 
 @route(

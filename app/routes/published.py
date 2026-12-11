@@ -21,7 +21,7 @@ from app.models import experiments, published, users
 from app.models.experiments import NoSuchExperimentError
 from app.models.plans import BadPlanError, check_plan
 from app.models.published import BadPublishError, NothingPublishedError
-from app.routes.helpers import DateTime, Refused, get_config, get_store
+from app.routes.helpers import DateTime, Refused, get_store
 from app.routes.media import MissingMediaError, files_for_plans
 
 NOTHING = "nothing published"
@@ -109,7 +109,7 @@ def _row(store: Store, record: dict) -> dict:
 )
 def publish(request: Request, body: Publish) -> PublishReply:
     try:
-        row = _publish(get_store(request), get_config(request).storage_dir, body.experiment_id, actor_from(request).user.id, body)
+        row = _publish(get_store(request), get_store(request).storage_dir, body.experiment_id, actor_from(request).user.id, body)
     except NoSuchExperimentError:
         raise Refused(404, NO_SUCH_EXPERIMENT) from None
     except (BadPublishError, BadPlanError, MissingMediaError) as refusal:
@@ -144,7 +144,7 @@ def get_manifest(request: Request, body: ExperimentPath) -> ManifestReply:
 def _serve(request: Request, experiment_id: str, kind: str, name: str) -> Response:
     try:
         experiment = experiments.experiment_for(get_store(request), experiment_id, actor_from(request).user.id)
-        path = published.file_path(get_store(request), get_config(request).storage_dir, experiment.id, kind, name)
+        path = published.file_path(get_store(request), get_store(request).storage_dir, experiment.id, kind, name)
     except NoSuchExperimentError:
         raise Refused(404, NO_SUCH_EXPERIMENT) from None
     except NothingPublishedError:

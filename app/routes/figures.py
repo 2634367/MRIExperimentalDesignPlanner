@@ -21,7 +21,7 @@ from app.models import experiments, live_figures
 from app.models.experiments import NoSuchExperimentError
 from app.models.live_figures import NoSuchFigureError
 from app.models.published import BadPublishError
-from app.routes.helpers import Refused, get_config, get_store
+from app.routes.helpers import Refused, get_store
 from app.routes.published import MEDIA_TYPES, SVG_HEADERS
 from app.routes.share import _load
 
@@ -62,7 +62,7 @@ def _experiment_id(request: Request, experiment_id: str) -> str:
 )
 def list_figures(request: Request, body: ExperimentPath) -> FigureHashes:
     experiment_id = _experiment_id(request, body.experiment_id)
-    return FigureHashes(hashes=live_figures.hashes(get_config(request).storage_dir, experiment_id))
+    return FigureHashes(hashes=live_figures.hashes(get_store(request).storage_dir, experiment_id))
 
 
 @route(
@@ -74,7 +74,7 @@ def list_figures(request: Request, body: ExperimentPath) -> FigureHashes:
 def save_figures(request: Request, body: SaveFigures) -> FigureHashes:
     experiment_id = _experiment_id(request, body.experiment_id)
     try:
-        saved = live_figures.save(get_config(request).storage_dir, experiment_id, body.figures)
+        saved = live_figures.save(get_store(request).storage_dir, experiment_id, body.figures)
     except BadPublishError as refusal:
         raise Refused(400, str(refusal)) from None
     return FigureHashes(hashes=saved)
@@ -103,7 +103,7 @@ class FigurePath(RequestType):
     mcp_http="Figure bytes: MCP messages are JSON.",
 )
 def serve_figure(request: Request, body: FigurePath) -> Response:
-    return _file(get_config(request).storage_dir, _experiment_id(request, body.experiment_id), body.name)
+    return _file(get_store(request).storage_dir, _experiment_id(request, body.experiment_id), body.name)
 
 
 class SharedFigurePath(RequestType):
@@ -117,8 +117,8 @@ class SharedFigurePath(RequestType):
     reply_description="The figure, as SVG or PNG.",
 )
 def shared_figure(request: Request, body: SharedFigurePath) -> Response:
-    _, experiment = _load(get_store(request), body.credential)
-    response = _file(get_config(request).storage_dir, experiment.id, body.name)
+    _, experiment = _load(request, body.credential)
+    response = _file(get_store(request).storage_dir, experiment.id, body.name)
     # The credential is in this URL; keep it out of anything cached publicly.
     response.headers["referrer-policy"] = "no-referrer"
     return response

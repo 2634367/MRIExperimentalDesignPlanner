@@ -17,9 +17,9 @@ from starlette.responses import Response
 from app.apidocs import PATH, QUERY, SESSION_ONLY, Reply, route
 from app.apidocs import Request as RequestType
 from app.apidocs.route import reply_response
-from app.core import bundle, psychopy
+from app.core import bundle, instances, psychopy
 from app.core.db import Store
-from app.core.security import actor_from
+from app.core.security import actor_from, manager_from
 from app.models import experiments, results, seen
 from app.models.experiments import NoSuchExperimentError
 from app.models.plans import MAX_PLANS, BadPlanError, check_plans
@@ -91,7 +91,7 @@ def _bundle(store: Store, storage_dir, experiment_id: str, user_id: int, plans: 
 def download_bundle(request: Request, body: BundleRequest) -> Response:
     try:
         name, data = _bundle(
-            get_store(request), get_config(request).storage_dir,
+            get_store(request), get_store(request).storage_dir,
             body.experiment_id, actor_from(request).user.id, body.plans,
         )
     except NoSuchExperimentError:
@@ -134,16 +134,24 @@ class LaunchRequest(ExperimentPath):
     ] = "none"
 
 
-def _launch(store: Store, cfg, user_id: int, body: LaunchRequest) -> dict:
+def _launch(store: Store, manager: instances.Manager, cfg, user_id: int, body: LaunchRequest) -> dict:
     experiment = experiments.experiment_for(store, body.experiment_id, user_id)
     checked = check_plans(body.plans)
-    files = files_for_plans(store, cfg.storage_dir, experiment.id, checked)
+    files = files_for_plans(store, store.storage_dir, experiment.id, checked)
+    scope = store.scope
     launch = psychopy.start(
-        cfg, checked, files, user_id, (body.label or experiment.name)[:200],
+        cfg, scope, store.storage_dir, checked, files, user_id, (body.label or experiment.name)[:200],
         body.scanner, body.windowed, body.screen, body.debug,
-        on_end=lambda folder: _collect(store, experiment.id, folder), flip=body.flip,
+        on_end=lambda folder: _collect_later(manager, scope, experiment.id, folder), flip=body.flip,
     )
     return launch.row()
+
+
+def _collect_later(manager: instances.Manager, scope: str, experiment_id: str, folder) -> None:
+    """on_end runs long after the request gave its database back, so it
+    borrows the instance's database again for the write."""
+    with manager.borrow(scope) as store:
+        _collect(store, experiment_id, folder)
 
 
 def _collect(store: Store, experiment_id: str, folder) -> None:
@@ -164,7 +172,7 @@ def _collect(store: Store, experiment_id: str, folder) -> None:
 )
 def launch(request: Request, body: LaunchRequest) -> Launch:
     try:
-        row = _launch(get_store(request), get_config(request), actor_from(request).user.id, body)
+        row = _launch(get_store(request), manager_from(request), get_config(request), actor_from(request).user.id, body)
     except NoSuchExperimentError:
         raise Refused(404, NO_SUCH) from None
     except (BadPlanError, MissingMediaError, ValueError) as refusal:
@@ -186,7 +194,7 @@ class LaunchPath(RequestType):
     description="Your most recent launch on this machine, or null if there is none.",
 )
 def latest_launch(request: Request) -> Launch | None:
-    found = psychopy.latest(actor_from(request).user.id)
+    found = psychopy.latest(get_store(request).scope, actor_from(request).user.id)
     if found is None:
         # A declared route that returns None sends no body; this one has
         # always answered JSON null.
@@ -199,7 +207,7 @@ def latest_launch(request: Request) -> Launch | None:
     tag=TAG, access=SESSION_ONLY, errors=(404,),
 )
 def get_launch(request: Request, body: LaunchPath) -> Launch:
-    found = psychopy.get(body.launch_id, actor_from(request).user.id)
+    found = psychopy.get(body.launch_id, get_store(request).scope, actor_from(request).user.id)
     if found is None:
         raise Refused(404, "no such launch")
     return Launch(**found.row())
@@ -210,7 +218,7 @@ def get_launch(request: Request, body: LaunchPath) -> Launch:
     tag=TAG, access=SESSION_ONLY, errors=(404,),
 )
 def stop_launch(request: Request, body: LaunchPath) -> Launch:
-    stopped = psychopy.stop(body.launch_id, actor_from(request).user.id)
+    stopped = psychopy.stop(body.launch_id, get_store(request).scope, actor_from(request).user.id)
     if stopped is None:
         raise Refused(404, "no such launch")
     return Launch(**stopped.row())

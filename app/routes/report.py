@@ -24,7 +24,7 @@ from app.models.experiments import NoSuchExperimentError
 from app.models.share_links import ShareLinkInvalidError
 from app.routes.experiments import NO_SUCH, ExperimentID
 from app.routes.helpers import Refused, get_store
-from app.routes.share import INVALID, Credential, zip_response
+from app.routes.share import INVALID, Credential, bind_link, zip_response
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 REPLY = "The report zip, or report.xlsx alone when only is xlsx, as an attachment"
@@ -101,7 +101,7 @@ def download_report(request: Request, body: ReportRequest) -> Response:
 )
 def shared_report(request: Request, body: SharedReportRequest) -> Response:
     try:
-        name, data, only_xlsx = _shared_report(get_store(request), {**_fields(body), "credential": body.credential})
+        name, data, only_xlsx = _shared_report(bind_link(request, body.credential), {**_fields(body), "credential": body.credential})
     except ShareLinkInvalidError:
         raise Refused(404, INVALID) from None
     except BadReportError as refusal:

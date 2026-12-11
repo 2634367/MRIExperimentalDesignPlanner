@@ -25,9 +25,9 @@ from starlette.responses import Response
 
 from app.apidocs import PATH, PUBLIC, QUERY, SESSION_ONLY, Reply, route
 from app.apidocs import Request as RequestType
-from app.core import bundle, ics
+from app.core import bundle, ics, instances
 from app.core.db import Store
-from app.core.security import actor_from
+from app.core.security import actor_from, bind
 from app.mcp.registry import Call  # feature:mcp
 from app.models import calendar_feeds, experiments
 from app.models.calendar_feeds import BadFeedError, FeedInvalidError, TooManyFeedsError
@@ -232,12 +232,18 @@ class FeedRequest(RequestType):
     credential: Credential
 
 
-def _load(store: Store, credential: str) -> tuple[calendar_feeds.CalendarFeed, Experiment, bool]:
+def _load(request: Request, credential: str) -> tuple[calendar_feeds.CalendarFeed, Experiment, bool]:
     """The feed and its experiment, and whether the address asked for the
-    .ics file rather than the page."""
+    .ics file rather than the page. The request is bound to the instance the
+    credential names first (security.bind), so an unknown, archived or
+    offline one answers the same 404 as a bad link."""
     wants_file = credential.endswith(ICS_SUFFIX)
     if wants_file:
         credential = credential[: -len(ICS_SUFFIX)]
+    try:
+        store = bind(request, credential)
+    except instances.InstanceError:
+        raise Refused(404, INVALID) from None
     try:
         feed, experiment = calendar_feeds.load_feed(store, credential)
     except FeedInvalidError:
@@ -258,7 +264,7 @@ def _feed_ics(feed: calendar_feeds.CalendarFeed, experiment: Experiment) -> str:
     description="Public: the link is the permission. Every way it can fail answers the same 404.",
 )
 def open_feed(request: Request, body: FeedRequest) -> Response:
-    feed, experiment, wants_file = _load(get_store(request), body.credential)
+    feed, experiment, wants_file = _load(request, body.credential)
     if wants_file:
         return _ics_response(_feed_ics(feed, experiment), experiment.name, "inline")
     return _page_response(request, feed, experiment, body.credential)

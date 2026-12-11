@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import AsyncIterator, Callable
 
 from starlette.applications import Starlette
@@ -21,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.middleware.body_limit import RequestBodyLimitMiddleware
 
-from app.core import assets, bootstrap, config, config_live, db, graceful, housekeeping, jobs, language, live_reload, logs, server_lock
+from app.core import assets, bootstrap, config, config_live, db, graceful, housekeeping, instances, jobs, language, live_reload, logs, server_lock
 from app.core import metrics
 from app.core import sse
 from app.core import webhooks
@@ -40,12 +39,15 @@ from app.routes import build_routes
 CONFIG_POLL_SECONDS = 2
 
 
-def purge_designer(store: db.Store, storage_dir: Path) -> tuple[str, str]:
+def purge_designer(store: db.Store) -> tuple[str, str]:
     """The designer's own housekeeping, as a job beside the template's purge
     (app/core/housekeeping.py): deleted experiments past their undo window,
     share links and calendar feeds whose experiment is gone, seen/published/results records with no
     experiment, and deleted scanner cards. Like the template's purge, every
-    step runs even when one fails, and the errors are reported together."""
+    step runs even when one fails, and the errors are reported together.
+    Registered through housekeeping.per_scope, so it runs once in each
+    database with that database's own storage directory."""
+    storage_dir = store.storage_dir
     steps: tuple[tuple[str, Callable[[], int | None]], ...] = (
         ("deleted experiments", lambda: experiments.purge_deleted_experiments(store)),
         ("orphaned share links", lambda: share_links.purge_orphaned_share_links(store)),
@@ -72,6 +74,15 @@ def purge_designer(store: db.Store, storage_dir: Path) -> tuple[str, str]:
     return note, "; ".join(errors)
 
 
+def _publish_from_thread(loop: asyncio.AbstractEventLoop, hubs: sse.Hubs, scope: str) -> None:
+    """Hubs.publish from the log's writer thread. A loop already closed means
+    the server is on its way out, and nobody is listening."""
+    try:
+        loop.call_soon_threadsafe(hubs.publish, scope, sse.CHANGED)
+    except RuntimeError:
+        pass
+
+
 async def config_watch(settings: config_live.Holder) -> None:
     """Apply edits to config.yaml made by hand, or by `config set`, while the
     server runs. See config_live.Holder.poll."""
@@ -85,7 +96,7 @@ async def config_watch(settings: config_live.Holder) -> None:
 
 def build_app(
     settings: config_live.Holder,
-    store: db.Store,
+    manager: instances.Manager,
     lang: language.Language,
     static_server: StaticServer,
     version: str = "dev",
@@ -98,6 +109,9 @@ def build_app(
     # The activity log writes from its own thread; closing it, last, lets the
     # final requests make it to disk.
     logger = logs.Logger(cfg.logs, cfg.secret_key, cfg.encrypt_at_rest)
+    # Each instance's activity log is its own, under its own directory and
+    # root key (spec INST-29); this one is the control log.
+    logger.scoped(logs.instance_scopes(manager, cfg.secret_key))
 
     # A change to config.yaml reaches the activity log's own settings, and is
     # reported on stdout and in the log itself.
@@ -109,10 +123,12 @@ def build_app(
 
     settings.report = report
 
-    registry = jobs.Registry(store, logger)
-    housekeeping.register(registry, store, settings, logger)
-    registry.register("designer-purge", housekeeping.HOUR_SECONDS, lambda: purge_designer(store, cfg.storage_dir))
-    dispatcher = webhooks.Dispatcher(store, settings)
+    # Job records live in control.db; the jobs themselves run in every
+    # database (housekeeping.per_scope).
+    registry = jobs.Registry(manager.control, logger)
+    housekeeping.register(registry, manager, settings, logger)
+    dispatcher = webhooks.Dispatcher(manager, settings)
+    registry.register("designer-purge", housekeeping.HOUR_SECONDS, housekeeping.per_scope(manager, purge_designer))
     dispatcher.registry = registry
     registry.register(webhooks.JOB_NAME, webhooks.JOB_INTERVAL_SECONDS, dispatcher.run)
 
@@ -120,16 +136,17 @@ def build_app(
         # Not its own failure: that would queue a delivery about being unable
         # to deliver.
         if name != webhooks.JOB_NAME:
-            dispatcher.emit(webhook_models.EVENT_JOB_FAILED, {"job": name})
+            dispatcher.emit(manager.control, webhook_models.EVENT_JOB_FAILED, {"job": name})
 
     registry.on_failure = job_failed
-    log_hub = sse.Hub()
+    # One live-tail hub per scope, so a page hears only its own log.
+    log_hubs = sse.Hubs()
     measured = metrics.Metrics()
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
         loop = asyncio.get_running_loop()
-        logger.on_flushed = lambda: sse.publish_from_thread(loop, log_hub, sse.CHANGED)
+        logger.on_flushed = lambda scope: _publish_from_thread(loop, log_hubs, scope)
         dispatcher.loop = loop
         logger.start()
         logger.system(logs.LEVEL_INFO, "server started", {"version": version})
@@ -145,7 +162,7 @@ def build_app(
             watcher.cancel()
             dispatcher.loop = None
             await registry.stop()
-            log_hub.close()
+            log_hubs.close()
             logger.on_flushed = None
             logger.system(logs.LEVEL_INFO, "server stopped")
             await run_in_threadpool(logger.close)
@@ -159,7 +176,8 @@ def build_app(
         # runs before anything touches the database, so a flood is cheap to
         # refuse; then the caller is resolved once for every route behind it;
         # then each request is written to the activity log, knowing who made
-        # it; and only then can maintenance mode refuse it, knowing who asked.
+        # it; then maintenance mode can refuse it, knowing who asked; and only after
+        # that does a viewer's write get its 403, so during maintenance it gets the 503.
         middleware=[
             Middleware(RequestID),
             Middleware(metrics.MeasureRequests, metrics=measured),
@@ -168,20 +186,22 @@ def build_app(
             Middleware(SecurityHeaders, settings=settings),
             Middleware(RequestBodyLimitMiddleware, max_body_size=cfg.body_limit_bytes),
             Middleware(RateLimit, settings=settings, logger=logger),
-            Middleware(LoadActor, store=store, settings=settings),
+            Middleware(LoadActor, manager=manager, settings=settings),
             Middleware(RequestLog, settings=settings, logger=logger),
+            Middleware(Maintenance, settings=settings),
             Middleware(ViewOnly),
-            Middleware(Maintenance, store=store, settings=settings),
         ],
         exception_handlers=EXCEPTION_HANDLERS,
         lifespan=lifespan,
     )
     app.state.settings = settings
-    app.state.store = store
+    # control.db and every instance. There is no app.state.store: a request
+    # reads the one database its credential names (get_store, spec INST-7).
+    app.state.instances = manager
     app.state.logs = logger
     app.state.jobs = registry
     app.state.webhooks = dispatcher
-    app.state.log_hub = log_hub
+    app.state.log_hubs = log_hubs
     app.state.metrics = measured
     app.state.language = lang
     # Reported to MCP clients as serverInfo.version.
@@ -206,19 +226,28 @@ def serve(version: str) -> None:
     # inside the config or state directory. See app/core/assets.py.
     assets.check_static_dir(cfg.static_dir, cfg.config_file.parent, cfg.app_dir, cfg.secret_file, cfg.database_path)
     bundle = assets.resolve(cfg.static_dir, cfg.language_file)
-    store = db.open_store(cfg.database_path, cfg.secret_key, cfg.encrypt_at_rest)
+    # control.db and every instance's database (spec INST-1, INST-3). A
+    # server from before instances is moved into one here, before serving
+    # (INST-40).
+    manager = instances.Manager.open(cfg)
     lang = language.parse(bundle.language_yaml)
     static_server = StaticServer(bundle.static_dir)
 
-    bootstrap.ensure_first_admin(store, cfg, "Admin")
-    seeded = scanner_cards.seed_cards(store)
-    if seeded:
-        print(f"[seed]   {seeded} scanner cards added to the empty library", flush=True)
+    bootstrap.ensure_first_admin(manager, cfg, "Owner")
+    # The bundled scanner cards go into every instance whose library is
+    # empty; one made later gets them on its first GET /api/scanner-cards.
+    seeded: dict[str, int] = {}
+    failed = manager.each(lambda instance, instance_store: seeded.__setitem__(instance.iid, scanner_cards.seed_cards(instance_store)))
+    for iid, error in failed.items():
+        print(f"[seed]   instance {iid}: scanner cards not seeded: {error}", flush=True)
+    for iid, count in seeded.items():
+        if count:
+            print(f"[seed]   {count} scanner cards added to the empty library of instance {iid}", flush=True)
 
     # Tell open pages about a change to the frontend (server.live_reload).
     # See app/core/live_reload.py.
     reload_watcher = live_reload.Watcher(bundle.static_dir) if cfg.live_reloads(version) else None
-    app = build_app(config_live.Holder(cfg), store, lang, static_server, version, reload_watcher)
+    app = build_app(config_live.Holder(cfg), manager, lang, static_server, version, reload_watcher)
 
     print(f"[start] {cfg.project_name} {version} listening on {cfg.listen_address} (secure cookies: {cfg.secure_cookies})")
     print(f"[url]    {cfg.url}  (from {cfg.url_source})")
@@ -247,31 +276,35 @@ def serve(version: str) -> None:
     def stop_waiting() -> None:
         """Before uvicorn waits for connections: it would otherwise wait the
         full 10 seconds for a request that is never going to finish."""
-        app.state.log_hub.close()
+        app.state.log_hubs.close()
         if reload_watcher is not None:
             reload_watcher.close()
 
-    graceful.run(
-        app,
-        on_stop=stop_waiting,
-        host=cfg.host,
-        port=cfg.port,
-        # An empty Server header keeps the response from advertising which
-        # server and version is running -- free reconnaissance otherwise.
-        server_header=False,
-        # Proxy trust is server.trust_proxy, applied by the rate limiter's
-        # client_ip(); uvicorn's own X-Forwarded-For handling would be a
-        # second, differently configured answer to the same question.
-        proxy_headers=False,
-        # Idle keep-alive connections are dropped rather than held until the
-        # process runs out of sockets; in-flight requests get 10s to finish
-        # on shutdown so the database is never left mid-write.
-        timeout_keep_alive=75,
-        timeout_graceful_shutdown=10,
-        lifespan="on",
-        log_level="info",
-        # Every request is in the activity log already, and with logs.echo
-        # on, a one-line summary goes to stdout from there (with the real
-        # client address and who it was); uvicorn's own line would repeat it.
-        access_log=False,
-    )
+    try:
+        graceful.run(
+            app,
+            on_stop=stop_waiting,
+            host=cfg.host,
+            port=cfg.port,
+            # An empty Server header keeps the response from advertising which
+            # server and version is running -- free reconnaissance otherwise.
+            server_header=False,
+            # Proxy trust is server.trust_proxy, applied by the rate limiter's
+            # client_ip(); uvicorn's own X-Forwarded-For handling would be a
+            # second, differently configured answer to the same question.
+            proxy_headers=False,
+            # Idle keep-alive connections are dropped rather than held until the
+            # process runs out of sockets; in-flight requests get 10s to finish
+            # on shutdown so the database is never left mid-write.
+            timeout_keep_alive=75,
+            timeout_graceful_shutdown=10,
+            lifespan="on",
+            log_level="info",
+            # Every request is in the activity log already, and with logs.echo
+            # on, a one-line summary goes to stdout from there (with the real
+            # client address and who it was); uvicorn's own line would repeat it.
+            access_log=False,
+        )
+    finally:
+        # Instance databases still borrowed are let go as they are given back.
+        manager.close()

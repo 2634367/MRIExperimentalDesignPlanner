@@ -207,6 +207,9 @@ def _work_out_status(cfg: Config) -> Status:
 @dataclass
 class Launch:
     id: str
+    # The instance it was started in: user ids are per instance, so a launch
+    # is found only by the same account in the same instance.
+    scope: str
     user_id: int
     label: str
     folder: Path
@@ -268,13 +271,16 @@ def _write_launch_folder(storage_dir: Path, plans: list[dict], media_files: dict
     return folder
 
 
-def start(cfg: Config, plans: list[dict], media_files: dict[str, Path], user_id: int, label: str,
-          scanner: str, windowed: bool, screen: int = 0, debug: bool = False,
+def start(cfg: Config, scope: str, storage_dir: Path, plans: list[dict], media_files: dict[str, Path], user_id: int,
+          label: str, scanner: str, windowed: bool, screen: int = 0, debug: bool = False,
           on_end: Callable[[Path], object] | None = None, flip: str = "none") -> Launch:
     """plans must already have passed app.models.plans.check_plans, and
     media_files maps media/<name> to files the caller has checked belong to
-    the experiment. on_end is called with the data folder when the runner
-    exits, however it exits, and whether or not anyone is watching."""
+    the experiment. scope and storage_dir are the instance's (Store.scope,
+    Store.storage_dir): the launch folder goes under its storage. on_end is
+    called with the data folder when the runner exits, however it exits, and
+    whether or not anyone is watching. One launch at a time on the machine,
+    whatever the instance: there is one screen and one PsychoPy."""
     current = status(cfg)
     if not current.available or current.interpreter is None:
         raise LaunchUnavailableError(current.reason)
@@ -289,7 +295,7 @@ def start(cfg: Config, plans: list[dict], media_files: dict[str, Path], user_id:
             raise AlreadyRunningError()
         launch_id = encryption.url_token(6)
         stamp = utc_now().strftime("%Y%m%dT%H%M%S") + "-" + launch_id
-        folder = _write_launch_folder(cfg.storage_dir, plans, media_files, stamp)
+        folder = _write_launch_folder(storage_dir, plans, media_files, stamp)
         argv = [current.interpreter.python, "-m", "fmri_runner"]
         argv += [str(folder / "plans" / f"{plan['run']['label']}.json") for plan in plans]
         argv += ["--out", str(folder / "data"), "--media", str(folder / "media"), "--scanner", scanner]
@@ -313,7 +319,7 @@ def start(cfg: Config, plans: list[dict], media_files: dict[str, Path], user_id:
                 # started, and a Ctrl+C in the server's terminal does not.
                 start_new_session=(os.name != "nt"),
             )
-        launch = Launch(launch_id, user_id, label, folder, process, utc_now(), log_path)
+        launch = Launch(launch_id, scope, user_id, label, folder, process, utc_now(), log_path)
         _launches[launch_id] = launch
         if on_end is not None:
             threading.Thread(target=_when_ended, args=(launch, on_end), daemon=True).start()
@@ -334,18 +340,18 @@ def _when_ended(launch: Launch, on_end: Callable[[Path], object]) -> None:
         logger.exception("could not record what launch %s showed", launch.id)
 
 
-def get(launch_id: str, user_id: int) -> Launch | None:
+def get(launch_id: str, scope: str, user_id: int) -> Launch | None:
     launch = _launches.get(launch_id)
-    return launch if launch is not None and launch.user_id == user_id else None
+    return launch if launch is not None and launch.scope == scope and launch.user_id == user_id else None
 
 
-def latest(user_id: int) -> Launch | None:
-    mine = [launch for launch in _launches.values() if launch.user_id == user_id]
+def latest(scope: str, user_id: int) -> Launch | None:
+    mine = [launch for launch in _launches.values() if launch.scope == scope and launch.user_id == user_id]
     return max(mine, key=lambda launch: launch.started_at) if mine else None
 
 
-def stop(launch_id: str, user_id: int) -> Launch | None:
-    launch = get(launch_id, user_id)
+def stop(launch_id: str, scope: str, user_id: int) -> Launch | None:
+    launch = get(launch_id, scope, user_id)
     if launch is None:
         return None
     if launch.process.poll() is None:

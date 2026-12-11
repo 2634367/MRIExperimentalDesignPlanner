@@ -78,7 +78,8 @@ async def upload(request: Request, body: ExperimentPath) -> MediaRow:
     if len(data) > cfg.media_max_bytes:
         raise Refused(413, f"the picture is larger than {cfg.media_max_bytes // (1024 * 1024)} MB")
     try:
-        row = await run(_add, get_store(request), cfg.storage_dir, body.experiment_id, actor_from(request).user.id, data)
+        store = get_store(request)
+        row = await run(_add, store, store.storage_dir, body.experiment_id, actor_from(request).user.id, data)
     except NoSuchExperimentError:
         raise Refused(404, NO_SUCH_EXPERIMENT) from None
     except images.BadImageError as refusal:
@@ -108,7 +109,8 @@ class FromURL(RequestType):
 def from_url(request: Request, body: FromURL) -> FetchedMediaRow:
     cfg = get_config(request)
     try:
-        row = _fetch_and_add(get_store(request), cfg.storage_dir, cfg.media_max_bytes, body.experiment_id, actor_from(request).user.id, body.url)
+        store = get_store(request)
+        row = _fetch_and_add(store, store.storage_dir, cfg.media_max_bytes, body.experiment_id, actor_from(request).user.id, body.url)
     except NoSuchExperimentError:
         raise Refused(404, NO_SUCH_EXPERIMENT) from None
     except (fetch_image.FetchError, images.BadImageError) as refusal:
@@ -145,7 +147,7 @@ def serve(request: Request, body: MediaPath) -> Response:
         experiments.experiment_for(store, body.experiment_id, actor_from(request).user.id)
     except NoSuchExperimentError:
         raise Refused(404, NO_SUCH_EXPERIMENT) from None
-    return media_response(store, get_config(request).storage_dir, body.experiment_id, body.filename)
+    return media_response(store, store.storage_dir, body.experiment_id, body.filename)
 
 
 def files_for_plans(store: Store, storage_dir: Path, experiment_id: str, plans: list[dict]) -> dict[str, Path]:

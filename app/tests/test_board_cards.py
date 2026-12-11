@@ -15,7 +15,7 @@ from unittest import mock
 
 from openpyxl import load_workbook
 
-from app.core import bundle, db, psychopy, report
+from app.core import bundle, db, psychopy, report, security
 from app.core.psychopy import RUNNER_DIR
 from app.mcp.registry import Call, Refusal
 from app.models import experiments, plans, published, scanner_cards, share_links, users
@@ -24,9 +24,9 @@ from app.models.plans import BadPlanError
 from app.models.scanner_cards import BadCardError
 from app.routes import declared_routes
 from app.routes.experiments import revision_row
-from app.routes.helpers import Refused
+from app.tests.route_support import RoutesTestCase
 from app.routes.mcp_tools import build_registry
-from app.routes.share import _load
+from app.models.share_links import ShareLinkInvalidError
 
 sys.path.insert(0, str(RUNNER_DIR))
 from fmri_runner import __main__ as runner  # noqa: E402
@@ -64,8 +64,11 @@ class ScannerToolsTest(StoreTestCase):
         super().setUp()
         self.registry = build_registry()
         self.actor = types.SimpleNamespace(user=self.alice)
-        app = types.SimpleNamespace(state=types.SimpleNamespace(store=self.store))
-        self.request = types.SimpleNamespace(app=app, state=types.SimpleNamespace(actor=self.actor))
+        # A handler reads the database its request is bound to (get_store).
+        binding = security.Binding()
+        binding.bind("", self.store, lambda: None)
+        app = types.SimpleNamespace(state=types.SimpleNamespace())
+        self.request = types.SimpleNamespace(app=app, state=types.SimpleNamespace(actor=self.actor, binding=binding))
 
     def call(self, name: str, **args: object) -> dict:
         tool = self.registry._tools[name]
@@ -139,6 +142,30 @@ class ScannerToolsTest(StoreTestCase):
             scanner_cards.set_parameter(self.store, self.make(), self.alice.id, "X", "Y", "1")
 
 
+class ShareLinkRoutesTest(RoutesTestCase):
+    """A share link opens in the instance it was made in, binding the public
+    request there, and nowhere else."""
+
+    def test_a_share_link_opens_only_its_own_instance(self) -> None:
+        experiment = experiments.create_experiment(self.store, self.user.id, {"name": "Study", "format_version": 3})
+        credential, link = share_links.issue_share_link(self.store, experiment, "", self.user.id)
+        self.assertEqual(credential.split(".")[0], self.iid)
+        status, reply = self.call("POST", "/api/share/open", body={"credential": credential})
+        self.assertEqual(status, 200, reply)
+        self.assertEqual(reply["id"], experiment.id)
+        # The same id and secret under another instance's scope find nothing.
+        other, _store, _canary = self.second_instance()
+        moved = ".".join([other.iid] + credential.split(".")[1:])
+        status, _ = self.call("POST", "/api/share/open", body={"credential": moved})
+        self.assertEqual(status, 404)
+        for bad in ("nope", "c." + ".".join(credential.split(".")[1:]), "AAAAAAAAAAAA." + ".".join(credential.split(".")[1:])):
+            status, _ = self.call("POST", "/api/share/open", body={"credential": bad})
+            self.assertEqual(status, 404, bad)
+        share_links.revoke_share_link(self.store, experiment.id, link.id)
+        status, _ = self.call("POST", "/api/share/open", body={"credential": credential})
+        self.assertEqual(status, 404)
+
+
 class FollowingTest(StoreTestCase):
     def setUp(self) -> None:
         super().setUp()
@@ -166,10 +193,10 @@ class FollowingTest(StoreTestCase):
 
     def test_a_share_link_follows_until_it_is_revoked(self) -> None:
         credential, link = share_links.issue_share_link(self.store, self.experiment, "", self.alice.id)
-        self.assertEqual(_load(self.store, credential)[1].revision, self.experiment.revision)
+        self.assertEqual(share_links.load_shared(self.store, credential)[1].revision, self.experiment.revision)
         share_links.revoke_share_link(self.store, self.experiment.id, link.id)
-        with self.assertRaises(Refused):
-            _load(self.store, credential)
+        with self.assertRaises(ShareLinkInvalidError):
+            share_links.load_shared(self.store, credential)
 
     def test_card_revisions_show_a_change(self) -> None:
         made = scanner_cards.create_card(self.store, self.alice.id, card())

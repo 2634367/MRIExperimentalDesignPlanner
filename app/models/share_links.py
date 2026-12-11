@@ -1,12 +1,14 @@
-"""Anonymous read-only links to one experiment: /s/<id>.<secret>.
+"""Anonymous read-only links to one experiment: /s/<scope>.<id>.<secret>.
 
 Whoever holds the link can look at the design, play it in the browser and
 download the PsychoPy bundle. They cannot change anything, see any other
 experiment, or launch PsychoPy on the server. No account is created and no
 session is set; the link is checked on every request.
 
-Same "<id>.<secret>" shape and the same rule as invite links: only the sha256
-of the secret is stored, so the link is shown once, when it is made. A link
+Same "<scope>.<id>.<secret>" shape and the same rule as invite links (a
+two-part "<id>.<secret>" link from before instances still opens in the moved
+instance while legacy credentials are on): only the sha256 of the secret is
+stored, so the link is shown once, when it is made. A link
 dies when it is revoked, when its experiment is deleted, and when the person
 who made it loses access to the experiment.
 """
@@ -19,7 +21,7 @@ from app.core import encryption
 from app.core.db import BUCKET_EXPERIMENTS, BUCKET_SHARE_LINKS, Record, Store
 from app.models import from_iso, to_iso, utc_now
 from app.models.experiments import Experiment, get_experiment
-from app.models.sessions import split_credential
+from app.models.sessions import join_credential, split_credential
 
 LABEL_MAX = 80
 LINKS_PER_EXPERIMENT_MAX = 50
@@ -98,7 +100,7 @@ def issue_share_link(store: Store, experiment: Experiment, label: str, created_b
         created_at=utc_now(),
     )
     store.put(BUCKET_SHARE_LINKS, link.id, link.to_record())
-    return f"{link.id}.{secret}", link
+    return join_credential(store, link.id, secret), link
 
 
 def revoke_share_link(store: Store, experiment_id: str, link_id: str) -> bool:
@@ -118,7 +120,7 @@ def revoke_share_link(store: Store, experiment_id: str, link_id: str) -> bool:
 
 
 def load_shared(store: Store, credential: object) -> tuple[ShareLink, Experiment]:
-    parts = split_credential(credential.strip().strip("/")) if isinstance(credential, str) else None
+    parts = split_credential(store, credential.strip().strip("/")) if isinstance(credential, str) else None
     record = None if parts is None else store.get(BUCKET_SHARE_LINKS, parts[0])
     if record is None:
         raise ShareLinkInvalidError()

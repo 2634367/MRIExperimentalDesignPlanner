@@ -19,8 +19,11 @@ import re
 TOP_SCREENS = frozenset({
     "experiments", "scanners", "account", "appearance", "shortcuts", "files", "about",
     "users", "invite-links", "all-keys", "logs", "jobs", "webhooks", "app-settings",
-    "password", "pin", "two-factor", "api-keys",
+    "password", "pin", "two-factor", "api-keys", "instances",
 })
+
+# The owner's Instances screen also answers at the template's own address.
+OTHER_PAGES = frozenset({"owner/instances"})
 
 # Screens of one experiment: /<slug>/<screen>[/<item>].
 DOC_SCREENS = frozenset({
@@ -30,7 +33,7 @@ DOC_SCREENS = frozenset({
 # First path parts an experiment slug can never be, because something else
 # already lives there. The browser gives such an experiment "-experiment".
 RESERVED = TOP_SCREENS | DOC_SCREENS | frozenset({
-    "api", "s", "cal", "login", "join", "js", "css", "vendor", "mcp", "metrics", "media",
+    "api", "s", "cal", "login", "join", "js", "css", "vendor", "mcp", "metrics", "media", "i", "owner",
     "index.html", "favicon.ico", "robots.txt", "wsu-mark.svg",
 })
 
@@ -42,6 +45,8 @@ ITEM = re.compile(r"^[^/]{1,128}$")
 
 def is_app_page(path: str) -> bool:
     """True for a path (without its leading slash) the page itself handles."""
+    if path.strip("/") in OTHER_PAGES:
+        return True
     parts = path.rstrip("/").split("/") if path else []
     if not parts:
         return False
