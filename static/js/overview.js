@@ -127,8 +127,8 @@ const Overview = {
     const minus = Ui.button( "" , "dash-lg" , () => commit( value - 1 ) , { title: Ui.t( "ui.less" ) } );
     const plus = Ui.button( "" , "plus-lg" , () => commit( value + 1 ) , { title: Ui.t( "ui.more" ) } );
     const input = Ui.number( value , ( v ) => commit( Math.round( v ) ) , { key: key , min: 0 , step: 1 } );
-    minus.disabled = Doc.readOnly || value <= 0;
-    plus.disabled = Doc.readOnly;
+    minus.disabled = Ui.readOnly() || value <= 0;
+    plus.disabled = Ui.readOnly();
     minus.setAttribute( "data-key" , key + ".minus" );
     plus.setAttribute( "data-key" , key + ".plus" );
     group.append( minus , input , plus );

@@ -802,7 +802,7 @@ const Days = {
   },
 
   async loadFeeds() {
-    if ( !Doc.isOpen() || Doc.readOnly ) return;
+    if ( !Doc.isOpen() || Ui.readOnly() ) return;
     try {
       this.feeds = await Api.listCalendarFeeds( Doc.id );
     } catch ( error ) {
@@ -840,7 +840,8 @@ const Days = {
         Ui.field( "days.participant_note" , Ui.textarea( c.participant_note , ( v ) => this.edit( Ui.t( "undo.calendar_changed" ) , ( x ) => { x.participant_note = v; } ) , { key: "cal.pnote" , rows: 2 , placeholder: Ui.t( "days.participant_note_placeholder" ) } ) , { col: "col-md-8" , help: Ui.t( "days.participant_note_help" ) } ),
       ] , "mt-1" ),
     ];
-    if ( !Doc.readOnly ) parts.push( this.feedsPart( doc ) );
+    // Feeds are made and revoked: not for a viewer or a view link.
+    if ( !Ui.readOnly() ) parts.push( this.feedsPart( doc ) );
     return Ui.section( Ui.t( "days.settings" ) , parts , { fold: "days.settings" , extra: "mt-4 d-print-none" } );
   },
 

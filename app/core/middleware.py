@@ -221,7 +221,7 @@ def static_asset(method: str, path: str) -> bool:
     # /s/<id>.<secret>[/media/<file>] and /cal/<id>.<secret>.ics end in an
     # extension like a file, but each tries a credential, so they count
     # against the general budget.
-    if path.startswith(("/api/", "/login/", "/join/", "/s/", "/cal/", "/mcp")):
+    if path.startswith(("/api/", "/login/", "/join/", "/view/", "/s/", "/cal/", "/mcp")):
         return False
     return posixpath.splitext(path)[1] != ""
 
@@ -230,6 +230,7 @@ def static_asset(method: str, path: str) -> bool:
 # each of those calls takes a PIN or mints an account.
 SIGN_IN_PATHS = frozenset({
     "/api/login",
+    "/api/view",
     "/api/login/two-factor",
     "/api/login/password",
     "/api/join/info",

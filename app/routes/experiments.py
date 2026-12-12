@@ -25,6 +25,7 @@ from app.core.db import Store
 from app.core.security import actor_from
 from app.mcp.registry import Call  # feature:mcp
 from app.models import RestoreError, actions, experiments, media, patch, users
+from app.models import experiments_user_data  # noqa: F401 -- registers the experiments copy and mirror part
 from app.models.experiments import (
     BadDocumentError,
     Experiment,

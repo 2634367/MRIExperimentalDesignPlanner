@@ -169,7 +169,7 @@ const Results = {
       } catch ( error ) {
         Dom.toast( error.message , "error" );
       }
-    } );
+    } , { write: true } );
     remove.classList.add( "btn-sm" );
     return Dom.el( "tr" , { children: [
       Dom.el( "td" , { class: "small" , attrs: { title: r.ended ? t( "ended" ).replace( "{when}" , new Date( r.ended ).toLocaleString() ) : "" } , children: when ? [

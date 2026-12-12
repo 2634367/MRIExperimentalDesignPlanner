@@ -174,6 +174,9 @@ const Ui = {
     if ( text ) button.appendChild( Dom.el( "span" , { class: icon ? "ms-1" : "" , text: text } ) );
     if ( settings.title ) button.title = settings.title;
     if ( settings.editOnly && this.readOnly() ) button.hidden = true;
+    // A button that sends a write: style.css hides it for a viewer and a
+    // view link (<html data-view-only>), whom the server refuses anyway.
+    if ( settings.write ) button.setAttribute( "data-write" , "" );
     if ( settings.disabled ) button.disabled = true;
     button.addEventListener( "click" , onClick );
     return button;

@@ -195,7 +195,7 @@ const RunDialog = {
       } finally {
         launchButton.disabled = false;
       }
-    } , { variant: "btn-success" } );
+    } , { variant: "btn-success" , write: true } );
     launchButton.hidden = true;
 
     const downloadButton = Ui.button( t( "run.download" ) , "file-earmark-zip" , async () => {
@@ -211,7 +211,7 @@ const RunDialog = {
       } finally {
         downloadButton.disabled = false;
       }
-    } );
+    } , { write: true } );
 
     const results = this.resultsButton();
     const fields = [
@@ -256,7 +256,7 @@ const RunDialog = {
             } else {
               psychopyBox.replaceChildren( Ui.muted( t( "run.psychopy_reason_" + again.reason ) ) );
             }
-          } , { small: true } ) );
+          } , { small: true , write: true } ) );
         }
       }
     } );
@@ -307,7 +307,7 @@ const RunDialog = {
       }
       if ( onDone ) onDone();
     } );
-    const button = Ui.button( t( "run.results" ) , "upload" , () => picker.click() , { title: t( "run.results_help" ) } );
+    const button = Ui.button( t( "run.results" ) , "upload" , () => picker.click() , { title: t( "run.results_help" ) , write: true } );
     button.disabled = false;
     return Dom.el( "span" , { children: [ picker , button ] } );
   },
@@ -402,7 +402,7 @@ const RunDialog = {
       if ( current.running ) {
         children[ 0 ].appendChild( Ui.button( I18n.get( "run.stop" ) , "stop-fill" , async () => {
           try { paint( await Api.stopLaunch( current.id ) ); } catch ( error ) { Dom.toast( error.message , "error" ); }
-        } , { small: true , variant: "btn-outline-danger" } ) );
+        } , { small: true , variant: "btn-outline-danger" , write: true } ) );
       }
       if ( !current.running ) {
         children.push( Dom.el( "a" , { class: "small" , attrs: { href: Nav.url( "results" ) } , text: I18n.get( "run.see_results" ) } ) );

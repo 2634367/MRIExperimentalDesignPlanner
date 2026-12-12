@@ -351,7 +351,7 @@ const Scanners = {
             } catch ( error ) {
               Dom.toast( error.message , "error" );
             }
-          } , { small: true } ),
+          } , { small: true , write: true } ),
         ] } ) ) );
       } catch ( error ) {
         list.replaceChildren( Ui.muted( error.message ) );
@@ -401,7 +401,7 @@ const Scanners = {
         Designer.repaint( this.name );
       } , { stacked: true } ) );
     } );
-    left.appendChild( Dom.el( "div" , { class: "mt-2" , children: [ Ui.button( Ui.t( "scanners.new" ) , "plus-lg" , () => this.create( this.blank() , Ui.t( "undo.card_added" ) ) , { variant: "btn-outline-primary" } ) ] } ) );
+    left.appendChild( Dom.el( "div" , { class: "mt-2" , children: [ Ui.button( Ui.t( "scanners.new" ) , "plus-lg" , () => this.create( this.blank() , Ui.t( "undo.card_added" ) ) , { variant: "btn-outline-primary" , write: true } ) ] } ) );
     const right = Dom.el( "div" , { class: "col-lg-8 col-xxl-9" } );
     right.appendChild( card ? this.editor( card ) : Ui.empty( Ui.t( "scanners.none" ) ) );
     root.appendChild( Dom.el( "div" , { class: "row g-3" , children: [ left , right ] } ) );
@@ -438,7 +438,7 @@ const Scanners = {
       const copy = this.content( card );
       copy.label = card.label + " " + Ui.t( "ui.copy_suffix" );
       this.create( JSON.parse( JSON.stringify( copy ) ) , Ui.t( "undo.card_added" ) );
-    } ) );
+    } , { write: true } ) );
     actions.appendChild( Ui.button( Ui.t( "scanners.copy_markdown" ) , "markdown" , async () => {
       try {
         await navigator.clipboard.writeText( this.markdown( card ) );
@@ -463,7 +463,7 @@ const Scanners = {
       } catch ( error ) {
         Dom.toast( error.message , "error" );
       }
-    } , { variant: "btn-outline-danger" } ) );
+    } , { variant: "btn-outline-danger" , write: true } ) );
     box.appendChild( Ui.section( Ui.t( "scanners.section_pages" ) , this.pages( card ) ) );
     box.appendChild( Ui.section( Ui.t( "scanners.section_backups" ) , this.backups( card ) ) );
     box.appendChild( actions );
@@ -483,7 +483,7 @@ const Scanners = {
       } );
       tabs.appendChild( Dom.el( "li" , { class: "nav-item" , children: [ link ] } ) );
     } );
-    const addPage = Dom.el( "button" , { class: "nav-link" , attrs: { type: "button" , title: Ui.t( "scanners.add_page" ) , "aria-label": Ui.t( "scanners.add_page" ) } , children: [ Dom.el( "i" , { class: "bi bi-plus-lg" } ) ] } );
+    const addPage = Dom.el( "button" , { class: "nav-link" , attrs: { type: "button" , title: Ui.t( "scanners.add_page" ) , "aria-label": Ui.t( "scanners.add_page" ) , "data-write": "" } , children: [ Dom.el( "i" , { class: "bi bi-plus-lg" } ) ] } );
     addPage.addEventListener( "click" , () => {
       this.edit( Ui.t( "undo.card_changed" ) , ( c ) => c.pages.push( { name: Ui.t( "scanners.new_page" ) + " " + ( c.pages.length + 1 ) , rows: [] } ) );
       this.page = card.pages.length;
@@ -508,7 +508,7 @@ const Scanners = {
     const pageName = Ui.text( page.name , ( v ) => editPage( Ui.t( "undo.card_changed" ) , ( p ) => { p.name = v.trim() || p.name; } ) , { key: "card.page" , maxlength: 80 } );
     const deletePage = Ui.button( Ui.t( "scanners.delete_page" ) , "trash" , () => {
       this.edit( Ui.t( "undo.card_changed" ) , ( c ) => c.pages.splice( index , 1 ) , { toast: true } );
-    } , { variant: "btn-outline-danger" } );
+    } , { variant: "btn-outline-danger" , write: true } );
     wrap.appendChild( Ui.row( [
       Ui.field( "scanners.page_name" , pageName , { col: "col-md-4" } ),
       Ui.field( "scanners.filter_label" , search , { col: "col-md-4" } ),
@@ -529,11 +529,11 @@ const Scanners = {
         : Ui.text( row.value , ( v ) => editRow( Ui.t( "undo.card_changed" ) , ( x ) => { x.value = v; } ) , { key: key + ".v" , maxlength: 500 } );
       value.setAttribute( "aria-label" , Ui.t( "scanners.value" ) );
       const tools = Dom.el( "div" , { class: "row-actions flex-nowrap" , children: [
-        Ui.icon( "text-indent-right" , Ui.t( "scanners.outdent" ) , () => editRow( Ui.t( "undo.card_changed" ) , ( x ) => { x.indent = Math.max( 0 , x.indent - 1 ); } ) , { disabled: row.indent === 0 } ),
-        Ui.icon( "text-indent-left" , Ui.t( "scanners.indent" ) , () => editRow( Ui.t( "undo.card_changed" ) , ( x ) => { x.indent = Math.min( 4 , x.indent + 1 ); } ) , { disabled: row.indent >= 4 } ),
-        Ui.icon( "arrow-up" , Ui.t( "ui.move_up" ) , () => editPage( Ui.t( "undo.card_changed" ) , ( p ) => Ui.move( p.rows , r , -1 ) ) , { disabled: r === 0 } ),
-        Ui.icon( "arrow-down" , Ui.t( "ui.move_down" ) , () => editPage( Ui.t( "undo.card_changed" ) , ( p ) => Ui.move( p.rows , r , 1 ) ) , { disabled: r === page.rows.length - 1 } ),
-        Ui.icon( "trash" , Ui.t( "ui.delete" ) , () => editPage( Ui.t( "undo.card_changed" ) , ( p ) => p.rows.splice( r , 1 ) ) , { variant: "btn-outline-danger" } ),
+        Ui.icon( "text-indent-right" , Ui.t( "scanners.outdent" ) , () => editRow( Ui.t( "undo.card_changed" ) , ( x ) => { x.indent = Math.max( 0 , x.indent - 1 ); } ) , { disabled: row.indent === 0 , write: true } ),
+        Ui.icon( "text-indent-left" , Ui.t( "scanners.indent" ) , () => editRow( Ui.t( "undo.card_changed" ) , ( x ) => { x.indent = Math.min( 4 , x.indent + 1 ); } ) , { disabled: row.indent >= 4 , write: true } ),
+        Ui.icon( "arrow-up" , Ui.t( "ui.move_up" ) , () => editPage( Ui.t( "undo.card_changed" ) , ( p ) => Ui.move( p.rows , r , -1 ) ) , { disabled: r === 0 , write: true } ),
+        Ui.icon( "arrow-down" , Ui.t( "ui.move_down" ) , () => editPage( Ui.t( "undo.card_changed" ) , ( p ) => Ui.move( p.rows , r , 1 ) ) , { disabled: r === page.rows.length - 1 , write: true } ),
+        Ui.icon( "trash" , Ui.t( "ui.delete" ) , () => editPage( Ui.t( "undo.card_changed" ) , ( p ) => p.rows.splice( r , 1 ) ) , { variant: "btn-outline-danger" , write: true } ),
       ] } );
       const item = Dom.el( "div" , { class: "param-row" , children: [
         Dom.el( "div" , { class: "param-name" , children: [ name ] } ), value, tools,
@@ -545,7 +545,7 @@ const Scanners = {
     wrap.appendChild( list );
     wrap.appendChild( Ui.button( Ui.t( "scanners.add_row" ) , "plus" , () => {
       editPage( Ui.t( "undo.card_changed" ) , ( p ) => p.rows.push( { parameter: "" , value: "" , indent: 0 } ) );
-    } , { small: true , class: "mt-2" } ) );
+    } , { small: true , class: "mt-2" , write: true } ) );
     return wrap;
   },
 };

@@ -50,7 +50,7 @@ class StatusRequest(RequestType):
 
 class StatusReply(Reply):
     available: bool
-    reason: Annotated[str, Meta(description="Why not, when it cannot: switched_off, container, not_local, no_runner, ...")]
+    reason: Annotated[str, Meta(description="Why not, when it cannot: switched_off, container, not_local, no_runner, view_only (a viewer or a view link), ...")]
     python: str | UnsetType = UNSET
     psychopy_version: str | UnsetType = UNSET
     python_version: str | UnsetType = UNSET
@@ -66,6 +66,11 @@ class StatusReply(Reply):
     mcp="psychopy_status", read_only=True,  # feature:mcp
 )
 def get_status(request: Request, body: StatusRequest) -> StatusReply:
+    # A viewer, and anyone looking through a view link, can start no run, so
+    # the server does not start the probe (a Python subprocess) for them.
+    actor = actor_from(request)
+    if actor is not None and actor.is_viewer:
+        return StatusReply(available=False, reason="view_only")
     return StatusReply(**psychopy.status(get_config(request), body.refresh).row())
 
 

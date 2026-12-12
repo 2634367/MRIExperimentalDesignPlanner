@@ -630,7 +630,7 @@ const Charts = {
   },
 
   canSync() {
-    return typeof Doc !== "undefined" && Boolean( Doc.id ) && !Doc.shareCredential && !Doc.readOnly;
+    return typeof Doc !== "undefined" && Boolean( Doc.id ) && !Doc.shareCredential && !Doc.readOnly && !Ui.viewOnly();
   },
 
   syncState: null,

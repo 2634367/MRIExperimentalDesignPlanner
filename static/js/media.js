@@ -88,7 +88,7 @@ const MediaLibrary = {
     node.addEventListener( "drop" , async ( event ) => {
       event.preventDefault();
       node.classList.remove( "drop-over" );
-      if ( Doc.readOnly ) return;
+      if ( Ui.readOnly() ) return;
       let ids = [];
       if ( event.dataTransfer.files && event.dataTransfer.files.length ) {
         ids = await this.upload( event.dataTransfer.files );
@@ -162,7 +162,7 @@ const MediaLibrary = {
     const doc = Doc.doc;
     root.replaceChildren();
     root.appendChild( Ui.muted( Ui.t( "media.description" ) ) );
-    if ( !Doc.readOnly ) root.appendChild( this.addControls() );
+    if ( !Ui.readOnly() ) root.appendChild( this.addControls() );
     const grid = Dom.el( "div" , { class: "media-grid mt-3" } );
     if ( !doc.media.length ) grid.appendChild( Ui.empty( Ui.t( "media.empty" ) ) );
     doc.media.forEach( ( entry ) => {
@@ -178,7 +178,7 @@ const MediaLibrary = {
         Dom.el( "div" , { class: "small text-body-secondary" , text: meta } ),
         Dom.el( "div" , { class: "small" , text: used.length ? Ui.t( "media.used_in" ) + " " + used.join( ", " ) : Ui.t( "media.unused" ) } ),
       ] } );
-      if ( !Doc.readOnly ) {
+      if ( !Ui.readOnly() ) {
         tile.appendChild( Ui.button( Ui.t( "ui.remove" ) , "trash" , () => {
           if ( used.length ) {
             Dom.toast( Ui.t( "media.still_used" ) + " " + used.join( ", " ) , "error" );

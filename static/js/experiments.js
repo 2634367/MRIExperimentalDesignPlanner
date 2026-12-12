@@ -140,7 +140,7 @@ const Experiments = {
           Dom.toast( error.message , "error" );
         }
       } ) );
-      if ( row.is_owner ) actions.appendChild( Ui.icon( "trash" , Ui.t( "ui.delete" ) , () => this.remove( row ) , { variant: "btn-outline-danger" } ) );
+      if ( row.is_owner ) actions.appendChild( Ui.icon( "trash" , Ui.t( "ui.delete" ) , () => this.remove( row ) , { variant: "btn-outline-danger" , write: true } ) );
       body.appendChild( Dom.el( "tr" , { class: isOpen ? "table-active" : "" , children: [
         Dom.el( "td" , { children: [ name ] } ),
         Dom.el( "td" , { class: "small" , text: row.is_owner ? Ui.t( "experiments.you" ) : row.owner_name } ),
@@ -201,7 +201,8 @@ const Experiments = {
     ] } ) );
     card.appendChild( Ui.muted( Ui.t( "experiments.export_help" ) , "mb-0" ) );
 
-    const isOwner = Doc.row && Doc.row.is_owner;
+    // A viewer (a view link of the owner included) changes no editors.
+    const isOwner = Doc.row && Doc.row.is_owner && !Ui.viewOnly();
     card = part( Ui.t( "experiments.editors" ) );
     if ( isOwner ) {
       card.appendChild( Ui.muted( Ui.t( "experiments.editors_help" ) ) );
@@ -229,6 +230,9 @@ const Experiments = {
       card.appendChild( Ui.muted( Ui.t( "experiments.owned_by" ).replace( "{name}" , Doc.row ? Doc.row.owner_name : "" ) ) );
     }
 
+    // Share links are made and revoked, never only read: a viewer (and a
+    // view link) gets no card for them.
+    if ( Ui.viewOnly() ) return wrap;
     card = part( Ui.t( "experiments.share_links" ) );
     card.appendChild( Ui.muted( Ui.t( "experiments.share_help" ) ) );
     const label = Ui.text( "" , () => {} , { placeholder: Ui.t( "experiments.share_label_placeholder" ) } );
@@ -275,7 +279,7 @@ const Experiments = {
   },
 
   async loadLinks() {
-    if ( !Doc.isOpen() || Doc.readOnly ) return;
+    if ( !Doc.isOpen() || Ui.readOnly() ) return;
     try {
       this.links = await Api.listShareLinks( Doc.id );
     } catch ( error ) {
