@@ -15,9 +15,14 @@ Duplicate does.
 
 Not copied, with the reason the copy report and the mirror list give:
 participants' seen items and run results (the original study's records),
-published copies (their addresses belong to the original), and the scanner
-card library (shared by the team). Share links and calendar feeds are
-credentials and are never registered.
+the picture files (only moved, never copied), published copies (their
+addresses belong to the original), and the scanner card library (shared by
+the team). Share links and calendar feeds are credentials and are never
+registered.
+
+Moving an account to another instance is experiments_transfer.py: the
+experiments, the seen items and run results of the ones that move, and the
+pictures' bytes go; published copies and the scanner card library stay.
 """
 from __future__ import annotations
 
@@ -29,6 +34,17 @@ from app.core.db import BUCKET_EXPERIMENTS, BUCKET_MEDIA, Record, Transaction
 from app.models import mark_deleted, to_iso, utc_now
 from app.models.experiments import NAME_MAX
 from app.models.media import SHA
+from app.models.experiments_transfer import (
+    export_experiments,
+    export_participant_records,
+    export_pictures,
+    import_experiments,
+    import_participant_records,
+    import_pictures,
+    left_experiments,
+    left_participant_records,
+    left_pictures,
+)
 from app.models.mirrors import MirrorFields, MirrorSync
 from app.models.user_data import (
     CLASH_SKIP,
@@ -178,7 +194,17 @@ class ExperimentsMirror:
         tx.put(BUCKET_EXPERIMENTS, stored["id"], stored)
 
 
-register_user_data(PART, copy_experiments, mirror=ExperimentsMirror())
-register_user_data_not_copied("participant_records", "seen items and run results belong to the original study; a copy starts with none, like Duplicate")
+register_user_data(
+    PART, copy_experiments, mirror=ExperimentsMirror(),
+    export=export_experiments, import_=import_experiments, left=left_experiments,
+)
+register_user_data_not_copied(
+    "participant_records", "seen items and run results belong to the original study; a copy starts with none, like Duplicate",
+    export=export_participant_records, import_=import_participant_records, left=left_participant_records,
+)
+register_user_data_not_copied(
+    "experiment_pictures", "a copy is attached to the pictures its original already has; their files only travel when an account moves",
+    export=export_pictures, import_=import_pictures, left=left_pictures,
+)
 register_user_data_not_copied("published", "a published copy's addresses belong to the original experiment; Publish the copy to give it its own")
 register_user_data_not_copied("scanner_cards", "the scanner card library is shared by the whole team")
