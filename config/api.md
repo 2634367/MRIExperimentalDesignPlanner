@@ -4488,9 +4488,9 @@ Text, as `text/calendar`.
 | POST | [`/api/experiments/{experiment_id}/figures`](#post-apiexperimentsexperiment_idfigures) | Store figures the browser drew | browser session or API key, anyone signed in |
 | GET | [`/api/experiments/{experiment_id}/figures/{name}`](#get-apiexperimentsexperiment_idfiguresname) | Get a figure | browser session or API key, anyone signed in |
 | POST | [`/api/experiments/{experiment_id}/launch`](#post-apiexperimentsexperiment_idlaunch) | Start PsychoPy on this machine | browser session only, anyone signed in |
-| POST | [`/api/experiments/{experiment_id}/media`](#post-apiexperimentsexperiment_idmedia) | Upload a picture | browser session or API key, anyone signed in |
+| POST | [`/api/experiments/{experiment_id}/media`](#post-apiexperimentsexperiment_idmedia) | Upload a picture or sound | browser session or API key, anyone signed in |
 | POST | [`/api/experiments/{experiment_id}/media/url`](#post-apiexperimentsexperiment_idmediaurl) | Add a picture fetched from a URL | browser session or API key, anyone signed in |
-| GET | [`/api/experiments/{experiment_id}/media/{filename}`](#get-apiexperimentsexperiment_idmediafilename) | Get a picture | browser session or API key, anyone signed in |
+| GET | [`/api/experiments/{experiment_id}/media/{filename}`](#get-apiexperimentsexperiment_idmediafilename) | Get a picture or sound | browser session or API key, anyone signed in |
 | GET | [`/api/experiments/{experiment_id}/outline`](#get-apiexperimentsexperiment_idoutline) | An experiment's outline | browser session or API key, anyone signed in |
 | POST | [`/api/experiments/{experiment_id}/patch`](#post-apiexperimentsexperiment_idpatch) | Change part of an experiment | browser session or API key, anyone signed in |
 | POST | [`/api/experiments/{experiment_id}/publish`](#post-apiexperimentsexperiment_idpublish) | Publish the experiment's run plans and figures | browser session or API key, anyone signed in |
@@ -4633,7 +4633,7 @@ Download the PsychoPy bundle for run plans
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
-| `plans` | array of object | yes |  | 1 to 64 run plans (fmri-run-plan/1), as static/js/compile.js makes them. |
+| `plans` | array of object | yes |  | 1 to 64 run plans (fmri-run-plan/1 or /2), as static/js/compile.js makes them. |
 
 **Reply 200**: The bundle, as an attachment
 
@@ -4827,7 +4827,7 @@ Runs the plans in PsychoPy here, where app/core/psychopy.py says this server may
 | `debug` | boolean | no |  |  |
 | `flip` | string | no | one of `none`, `horizontal`, `vertical`, `both`; default `none` |  |
 | `label` | string | no |  | What to call the launch; the experiment's name when empty. Cut to 200 characters. |
-| `plans` | array of object | yes |  | 1 to 64 run plans (fmri-run-plan/1), as static/js/compile.js makes them. |
+| `plans` | array of object | yes |  | 1 to 64 run plans (fmri-run-plan/1 or /2), as static/js/compile.js makes them. |
 | `scanner` | string | no | one of `wait`, `simulate`, `none`; default `wait` |  |
 | `screen` | integer | no | 0 to 15 |  |
 | `windowed` | boolean | no |  |  |
@@ -4838,14 +4838,14 @@ Runs the plans in PsychoPy here, where app/core/psychopy.py says this server may
 
 ### POST /api/experiments/{experiment_id}/media
 
-Upload a picture
+Upload a picture or sound
 
-The body is the picture's bytes. A browser session sends its csrf token in the X-CSRF-Token header. A picture over media.max_mb is refused with a 413.
+The body is the file's bytes: a PNG, JPEG, GIF or WebP picture, or a sound as 16-bit PCM WAV at 48 kHz, mono or stereo (the designer converts other formats before it uploads them). A browser session sends its csrf token in the X-CSRF-Token header. A file over media.max_mb is refused with a 413.
 
 |  |  |
 |---|---|
 | Who may call | browser session or API key, anyone signed in |
-| MCP tool | None, HTTP only: Picture bytes: MCP messages are JSON. Send the file to this route with the same key. |
+| MCP tool | None, HTTP only: File bytes: MCP messages are JSON. Send the file to this route with the same key. |
 | Errors | 400, 401, 403, 404, 429, 503 |
 
 **Parameters**
@@ -4863,12 +4863,15 @@ Raw bytes, as `application/octet-stream`.
 
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
+| `channels` | integer or null | no |  | 1 (mono) or 2 (stereo) for a sound; null for a picture. |
 | `ext` | string | yes |  |  |
-| `h` | integer | yes |  | Height in pixels. |
-| `id` | string | yes |  | The picture's SHA-256, which is its name. |
+| `h` | integer or null | no |  | A picture's height in pixels; null for a sound. |
+| `id` | string | yes |  | The file's SHA-256, which is its name. |
 | `mime` | string | yes |  |  |
+| `rate` | integer or null | no |  | A sound's samples per second; null for a picture. |
+| `seconds` | number or null | no |  | A sound's length; null for a picture. |
 | `size` | integer | yes |  | Bytes. |
-| `w` | integer | yes |  | Width in pixels. |
+| `w` | integer or null | no |  | A picture's width in pixels; null for a sound. |
 
 ### POST /api/experiments/{experiment_id}/media/url
 
@@ -4897,22 +4900,25 @@ Add a picture fetched from a URL
 
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
+| `channels` | integer or null | no |  | 1 (mono) or 2 (stereo) for a sound; null for a picture. |
 | `ext` | string | yes |  |  |
-| `h` | integer | yes |  | Height in pixels. |
-| `id` | string | yes |  | The picture's SHA-256, which is its name. |
+| `h` | integer or null | no |  | A picture's height in pixels; null for a sound. |
+| `id` | string | yes |  | The file's SHA-256, which is its name. |
 | `mime` | string | yes |  |  |
+| `rate` | integer or null | no |  | A sound's samples per second; null for a picture. |
+| `seconds` | number or null | no |  | A sound's length; null for a picture. |
 | `size` | integer | yes |  | Bytes. |
 | `source_url` | string | yes |  | Where the picture came from, after any redirects. |
-| `w` | integer | yes |  | Width in pixels. |
+| `w` | integer or null | no |  | A picture's width in pixels; null for a sound. |
 
 ### GET /api/experiments/{experiment_id}/media/{filename}
 
-Get a picture
+Get a picture or sound
 
 |  |  |
 |---|---|
 | Who may call | browser session or API key, anyone signed in |
-| MCP tool | None, HTTP only: Picture bytes: MCP messages are JSON. |
+| MCP tool | None, HTTP only: File bytes: MCP messages are JSON. |
 | Errors | 400, 401, 404, 429, 503 |
 
 **Parameters**
@@ -4920,9 +4926,9 @@ Get a picture
 | Name | In | Type | Required | Limits | Description |
 |---|---|---|---|---|---|
 | `experiment_id` | path | string | yes |  | The experiment's id, from GET /api/experiments (list_experiments over MCP). |
-| `filename` | path | string | yes |  | The picture's id and extension: <id>.<ext>. |
+| `filename` | path | string | yes |  | The file's id and extension: <id>.<ext>. |
 
-**Reply 200**: The picture, in its own image type, with a long private cache: its address is its content.
+**Reply 200**: The file, in its own type, with a long private cache: its address is its content.
 
 Raw bytes, as `application/octet-stream`.
 
@@ -5007,7 +5013,7 @@ In parts small enough for a request each: the first part (no version) starts a p
 | `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
 | `figures` | array of any or null | no |  | Figures: {name, svg, png}, png as base64. |
 | `finish` | boolean | no |  | True on the last part: it becomes the published copy. |
-| `plans` | array of any or null | no |  | Run plans (fmri-run-plan/1), as the browser compiles them. |
+| `plans` | array of any or null | no |  | Run plans (fmri-run-plan/1 or /2), as the browser compiles them. |
 | `seed` | integer or null | no |  | The design's seed, recorded with the publish. |
 | `version` | string | no |  | The version the first part answered; empty to start a publish. |
 
@@ -5083,7 +5089,7 @@ Raw bytes, as `application/octet-stream`.
 
 Get a published run plan
 
-One run plan of the last publish, as fmri-run-plan/1 JSON: what a runner plays. name is <label>.json from the manifest.
+One run plan of the last publish, as fmri-run-plan/1 or /2 JSON: what a runner plays. name is <label>.json from the manifest.
 
 |  |  |
 |---|---|
@@ -6162,7 +6168,7 @@ Set one parameter's value, without sending the whole card. page and parameter na
 | POST | [`/api/share/report`](#post-apisharereport) | Download the report through a share link | anyone |
 | POST | [`/api/share/revision`](#post-apisharerevision) | The current revision behind a share link | anyone |
 | GET | [`/s/{credential}/figures/{name}`](#get-scredentialfiguresname) | A figure, through a share link | anyone |
-| GET | [`/s/{credential}/media/{filename}`](#get-scredentialmediafilename) | A picture, through a share link | anyone |
+| GET | [`/s/{credential}/media/{filename}`](#get-scredentialmediafilename) | A picture or sound, through a share link | anyone |
 
 ### GET /api/experiments/{experiment_id}/share-links
 
@@ -6257,7 +6263,7 @@ Download the PsychoPy bundle through a share link
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `credential` | string | yes |  | The share link's credential: what follows /s/ in the link. |
-| `plans` | array of object | yes |  | 1 to 64 run plans (fmri-run-plan/1), as static/js/compile.js makes them. |
+| `plans` | array of object | yes |  | 1 to 64 run plans (fmri-run-plan/1 or /2), as static/js/compile.js makes them. |
 
 **Reply 200**: The bundle, as an attachment
 
@@ -6355,7 +6361,7 @@ Raw bytes, as `application/octet-stream`.
 
 ### GET /s/{credential}/media/{filename}
 
-A picture, through a share link
+A picture or sound, through a share link
 
 |  |  |
 |---|---|
@@ -6369,7 +6375,7 @@ A picture, through a share link
 | `credential` | path | string | yes |  | The share link's credential: what follows /s/ in the link. |
 | `filename` | path | string | yes |  | <sha256>.<ext>, as the design's media lists it. |
 
-**Reply 200**: The picture, in its own image type
+**Reply 200**: The file, in its own type
 
 Raw bytes, as `application/octet-stream`.
 

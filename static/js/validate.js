@@ -16,21 +16,39 @@ const Validate = {
       problems.push( { level: level , screen: screen , id: id , text: text } );
     };
     const named = ( thing , fallbackKey ) => thing.name || I18n.get( fallbackKey );
-    const mediaIds = new Set( doc.media.map( ( m ) => m.id ) );
+    const pictureIds = new Set( doc.media.filter( ( m ) => !Schema.isSound( m ) ).map( ( m ) => m.id ) );
+    const sounds = new Map( doc.media.filter( ( m ) => Schema.isSound( m ) ).map( ( m ) => [ m.id , m ] ) );
+    const seconds = ( value ) => Math.round( value * 100 ) / 100;
 
-    const checkLayers = ( layers , list , screen , id , where ) => {
+    // A sound is cut off when its screen ends, so say which could be: against
+    // the shortest the screen can be, over every item that could play.
+    const checkSound = ( layer , list , items , screen , id , where , shortest ) => {
+      const ids = layer.source === "tone" ? [] : Array.from( new Set( layer.media.includes( "{" ) ? items.map( ( item ) => Compile.fill( layer.media , item , list ).trim() ) : [ layer.media ] ) );
+      const lengths = layer.source === "tone" ? [ layer.seconds ] : ids.filter( ( x ) => sounds.has( x ) ).map( ( x ) => sounds.get( x ).seconds );
+      if ( layer.source === "file" && layer.media && !layer.media.includes( "{" ) && !sounds.has( layer.media ) ) say( "error" , screen , id , "missing_sound" , { where: where } );
+      if ( shortest == null ) return;
+      const long = lengths.filter( ( length ) => length > shortest + 0.001 );
+      if ( long.length ) say( "warning" , screen , id , "sound_too_long" , { where: where , count: long.length , longest: seconds( Math.max( ...long ) ) , shortest: seconds( shortest ) } );
+    };
+
+    // shortest: the least time these layers are up; none for a screen that
+    // waits for a key. items: what the list's trial type may draw.
+    const checkLayers = ( layers , list , screen , id , where , shortest , items ) => {
       const keys = list ? list.columns.map( ( c ) => c.key ) : [];
       layers.forEach( ( layer ) => {
-        const template = layer.kind === "text" ? layer.text : layer.kind === "image" ? layer.media : "";
+        const template = layer.kind === "text" ? layer.text : layer.kind === "image" || ( layer.kind === "sound" && layer.source === "file" ) ? layer.media : "";
         ( template.match( /\{([a-z_][a-z0-9_]*)\}/g ) || [] ).forEach( ( token ) => {
           const key = token.slice( 1 , -1 );
           if ( !list ) say( "error" , screen , id , "template_no_list" , { where: where , token: token } );
           else if ( !keys.includes( key ) ) say( "error" , screen , id , "template_no_column" , { where: where , token: token , list: named( list , "lists.unnamed" ) } );
           else if ( layer.kind === "image" && list.columns.find( ( c ) => c.key === key ).type !== "image" ) {
             say( "warning" , screen , id , "template_not_image" , { where: where , token: token } );
+          } else if ( layer.kind === "sound" && list.columns.find( ( c ) => c.key === key ).type !== "sound" ) {
+            say( "warning" , screen , id , "template_not_sound" , { where: where , token: token } );
           }
         } );
-        if ( layer.kind === "image" && layer.media && !layer.media.includes( "{" ) && !mediaIds.has( layer.media ) ) {
+        if ( layer.kind === "sound" ) checkSound( layer , list , items || [] , screen , id , where , shortest );
+        if ( layer.kind === "image" && layer.media && !layer.media.includes( "{" ) && !pictureIds.has( layer.media ) ) {
           say( "error" , screen , id , "missing_picture" , { where: where } );
         }
       } );
@@ -44,9 +62,10 @@ const Validate = {
     doc.lists.forEach( ( list ) => {
       const name = named( list , "lists.unnamed" );
       if ( !list.items.length ) say( "warning" , "prompts" , list.id , "list_empty" , { list: name } );
-      list.columns.filter( ( c ) => c.type === "image" ).forEach( ( column ) => {
-        const missing = list.items.filter( ( item ) => item.values[ column.key ] && !mediaIds.has( item.values[ column.key ] ) ).length;
-        if ( missing ) say( "error" , "prompts" , list.id , "list_missing_pictures" , { list: name , column: column.label || column.key , count: missing } );
+      list.columns.filter( ( c ) => Schema.isMediaColumn( c ) ).forEach( ( column ) => {
+        const known = column.type === "sound" ? sounds : pictureIds;
+        const missing = list.items.filter( ( item ) => item.values[ column.key ] && !known.has( item.values[ column.key ] ) ).length;
+        if ( missing ) say( "error" , "prompts" , list.id , column.type === "sound" ? "list_missing_sounds" : "list_missing_pictures" , { list: name , column: column.label || column.key , count: missing } );
       } );
     } );
 
@@ -66,7 +85,7 @@ const Validate = {
       if ( !tt.phases.length ) say( "error" , "trials" , tt.id , "trial_no_phases" , { trial: name } );
       tt.phases.forEach( ( phase , index ) => {
         const where = name + " › " + ( phase.name || I18n.get( "trials.phase" ) + " " + ( index + 1 ) );
-        checkLayers( phase.layers , list , "trials" , tt.id , where );
+        checkLayers( phase.layers , list , "trials" , tt.id , where , Timing.span( phase.duration , doc.scanner.tr ).min , Compile.itemsFor( tt , list ) );
         const d = phase.duration;
         if ( d.kind === "geometric" && Timing.geometric( d , doc.scanner.tr ).degenerate ) {
           say( "warning" , "trials" , tt.id , "geometric_too_short" , { where: where , tr: doc.scanner.tr } );
@@ -76,14 +95,19 @@ const Validate = {
       } );
     } );
 
+    // A lead that is never shown (0 s) cuts nothing off.
+    const shortestLead = ( run , lead ) => {
+      const span = lead.jitter ? Timing.span( lead.jitter , Timing.scan( doc , run ).tr ) : { min: lead.seconds , max: lead.seconds };
+      return span.max > 0 ? span.min : null;
+    };
     doc.runs.forEach( ( run ) => {
       const name = named( run , "runs.unnamed" );
       checkLayers( run.instructions.layers , null , "runs" , run.id , name + " › " + I18n.get( "runs.instructions" ) );
-      checkLayers( run.lead_in.layers , null , "runs" , run.id , name + " › " + I18n.get( "runs.lead_in" ) );
-      checkLayers( run.lead_out.layers , null , "runs" , run.id , name + " › " + I18n.get( "runs.lead_out" ) );
+      checkLayers( run.lead_in.layers , null , "runs" , run.id , name + " › " + I18n.get( "runs.lead_in" ) , shortestLead( run , run.lead_in ) );
+      checkLayers( run.lead_out.layers , null , "runs" , run.id , name + " › " + I18n.get( "runs.lead_out" ) , shortestLead( run , run.lead_out ) );
       let trials = 0;
       run.blocks.forEach( ( block ) => {
-        checkLayers( block.rest_after.layers , null , "runs" , run.id , name + " › " + I18n.get( "runs.rest" ) );
+        checkLayers( block.rest_after.layers , null , "runs" , run.id , name + " › " + I18n.get( "runs.rest" ) , block.rest_after.seconds || null );
         block.mix.forEach( ( entry ) => {
           if ( !doc.trial_types.some( ( tt ) => tt.id === entry.trial_type ) ) say( "error" , "runs" , run.id , "run_trial_gone" , { run: name } );
           trials += entry.count * block.repeat;
@@ -252,7 +276,7 @@ const Validate = {
         const n = list.items.filter( ( item ) => Object.values( item.values ).includes( id ) ).length;
         if ( n ) found.push( ( list.name || I18n.get( "lists.unnamed" ) ) + " (" + n + ")" );
       } );
-      const inLayers = ( layers ) => layers.some( ( l ) => l.kind === "image" && l.media === id );
+      const inLayers = ( layers ) => layers.some( ( l ) => ( l.kind === "image" || l.kind === "sound" ) && l.media === id );
       if ( inLayers( doc.fixation.layers ) ) found.push( I18n.get( "settings.fixation" ) );
       doc.trial_types.forEach( ( tt ) => { if ( tt.phases.some( ( p ) => inLayers( p.layers ) ) ) found.push( tt.name || I18n.get( "trials.unnamed" ) ); } );
       doc.runs.forEach( ( run ) => {

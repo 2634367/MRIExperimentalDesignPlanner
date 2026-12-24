@@ -29,6 +29,11 @@ The wait for the scanner has no time limit, since the quit key always works,
 but the terminal says what it has seen and speaks up if nothing comes. Once
 the run is going, a silence of PULSE_GAP_TRS TRs is warned about once and the
 run carries on: a scanner that sends only its first pulse is not an error.
+
+A segment's sound starts with the flip that puts its screen up. The flip two
+frames ahead is known well enough to ask for the sound then, which gives the
+audio driver the time it needs; see sound.py. A pause or a response that ends
+the phase stops the sound, and resuming does not start it again.
 """
 import psychopy
 from psychopy import core, visual
@@ -37,6 +42,7 @@ from psychopy.hardware import keyboard
 from .display import Painter, draw_all, text_stim
 from .keys import Abort, Keys, WindowKeys, hear_other_apps, press_time, trigger_names
 from .log import now_iso
+from .plan import sound_label
 
 WAITING_TEXT = "Waiting for the scanner ({seen}/{total})"
 BETWEEN_RUNS = "Run {done} of {total} finished.\n\nPress {keys} for the next run."
@@ -46,6 +52,10 @@ NO_PULSE_WARNING_SECONDS = 30
 PULSE_GAP_TRS = 3
 DROPPED_FRAME = 1.5  # a flip this many frames after the last one missed at least one
 UNFINISHED = "the runner stopped before this run finished"
+
+
+def clock():
+    return core.getTime()
 
 
 def round4(value):
@@ -110,7 +120,7 @@ class Window:
 
 
 class Player:
-    def __init__(self, window, plan, log, scanner_mode, readout, pause_keys=()):
+    def __init__(self, window, plan, log, scanner_mode, readout, pause_keys=(), speaker=None):
         self.window = window
         self.win = window.win
         self.kb = window.kb
@@ -129,6 +139,9 @@ class Player:
         self.painter = Painter(self.win, plan, window.view_scale)
         self.readout = readout
         self.pause_keys = list(pause_keys)
+        self.speaker = speaker
+        self.cue = None  # the sound of the segment now up
+        self.next_cue = None  # and of the one after it
         self.pause_wanted = False
         self.pauses = []
         self.t0 = None
@@ -214,15 +227,32 @@ class Player:
         self.log.log("pulse_gap", t=t, silence=round4(silence))
         self.readout.note(f"[scanner] WARNING: no pulse for {silence:.1f}s at {t:.1f}s -- the run carries on; check the scanner")
 
+    # -- sound --------------------------------------------------------------
+
+    def _ready(self, segment, timed=True):
+        """This segment's sound, filled and waiting, or None."""
+        if self.speaker is None or not segment.get("sounds"):
+            return None
+        return self.speaker.prepare(segment["sounds"], segment["duration"] if timed else None)
+
+    def _hush(self):
+        for cue in (self.cue, self.next_cue):
+            if cue is not None and cue.asked:
+                cue.stop()
+
     # -- before t0 ----------------------------------------------------------
 
     def instructions(self, segment):
         stims = self.painter.stims(segment["layers"])
+        self.cue = self._ready(segment, timed=False)
         self.kb.clearEvents()
         while True:
             draw_all(stims)
             self.win.flip()
+            if self.cue is not None and not self.cue.asked:
+                self.cue.start()
             for key in self.kb.getKeys(self.advance_keys + self.quit_keys, waitRelease=False):
+                self._hush()
                 if key.name in self.quit_keys:
                     raise Abort()
                 return
@@ -279,6 +309,10 @@ class Player:
         forward so the run carries on where it stopped."""
         self.pause_wanted = False
         began = core.getTime()
+        self._hush()
+        # The next one is still in its buffer; it can be asked for again.
+        if self.next_cue is not None:
+            self.next_cue.asked = False
         entry = {"at": round4(began - self.t0), "duration": None}
         self.pauses.append(entry)
         self.log.log("pause", t=entry["at"])
@@ -312,6 +346,12 @@ class Player:
         onset = None
         answered = None
         prepared = upcoming is None
+        cue = self.cue
+        if cue is not None and not cue.asked:
+            # The first segment, or one after a single frame: there was no
+            # flip two back to ask from.
+            cue.start((self.last_flip or core.getTime()) + self.window.frame)
+        sound_onset = None
         while True:
             if answered is None or not response.get("ends_phase"):
                 draw_all(stims)
@@ -322,24 +362,40 @@ class Player:
             self._count_frame(shown_at)
             if onset is None:
                 onset = round4(shown_at - self.t0)
+            if cue is not None and sound_onset is None:
+                # Before anything below can stop it or move t0.
+                started = cue.started_at()
+                sound_onset = None if started is None else round4(started - self.t0)
             self.readout.tick(self.now())
             for name, at in self._poll(keys):
                 # A press from just before this screen went up answered the
                 # one before it; the record still has it.
                 if answered is None and at >= onset:
                     answered = {"key": name, "t": at, "rt": round4(at - onset)}
+                    if response.get("ends_phase") and cue is not None:
+                        cue.stop()
             if self.pause_wanted:
                 self._pause([] if answered is not None and response.get("ends_phase") else stims)
             if not prepared:
                 # Build the next screen now, while this one is up, so it is
                 # ready the moment this one ends.
                 self.painter.stims(upcoming["layers"])
+                self.next_cue = self._ready(upcoming)
                 prepared = True
             # The next flip is a frame away: stop drawing this screen if that
             # flip is already within half a frame of where the next begins.
             if self.now() + self.window.frame >= t_end - self.window.frame / 2:
                 break
-        return onset, round4(self.now()), answered
+            if self.next_cue is not None:
+                # Asked for on the last frame, for the coming flip: the screen
+                # goes with it, however close to the line this frame fell.
+                if self.next_cue.asked:
+                    break
+                # The same test one frame sooner. Just after a pause there is
+                # no flip to count from; the next segment asks for itself.
+                if self.last_flip is not None and self.now() + 2 * self.window.frame >= t_end - self.window.frame / 2:
+                    self.next_cue.start(shown_at + 2 * self.window.frame)
+        return onset, round4(self.now()), answered, sound_onset
 
     def _count_frame(self, at):
         if self.last_flip is not None:
@@ -378,6 +434,8 @@ class Player:
         shown = [segment for segment in segments if segment["kind"] != "instructions"]
         record, rows = self.record, self.rows
         try:
+            if self.speaker is not None:
+                self.speaker.load(self.plan)
             for segment in segments:
                 if segment["kind"] == "instructions":
                     self.instructions(segment)
@@ -386,6 +444,7 @@ class Player:
                 # screen is built, and drawn once where nobody sees it, now.
                 draw_all(self.painter.stims(shown[0]["layers"]))
                 self.win.clearBuffer()
+                self.next_cue = self._ready(shown[0])
             self.wait_for_scanner()
             leftovers = self.pause_keys + self.response_keys
             if leftovers:
@@ -393,13 +452,14 @@ class Player:
                 self.kb.getKeys(leftovers, waitRelease=False)
             for index, segment in enumerate(shown):
                 self.current = index
+                self.cue, self.next_cue = self.next_cue, None
                 stims = self.painter.stims(segment["layers"])
                 upcoming = shown[index + 1] if index + 1 < len(shown) else None
                 t_end = segment["onset"] + segment["duration"]
                 self.readout.segment(index, self.now())
                 if segment.get("item") and segment["item"] not in record["shown_items"]:
                     record["shown_items"].append(segment["item"])
-                onset, offset, answered = self._present(segment, stims, t_end, upcoming)
+                onset, offset, answered, sound_onset = self._present(segment, stims, t_end, upcoming)
                 expected = (segment.get("response") or {}).get("correct")
                 measured = {
                     "index": index, "kind": segment["kind"], "label": segment["label"],
@@ -409,6 +469,9 @@ class Player:
                     # No answer is a wrong one; the response column says which.
                     measured["expected"] = expected
                     measured["correct"] = bool(answered and answered["key"] == expected)
+                if segment.get("sounds"):
+                    measured["sound"] = sound_label(segment["sounds"])
+                    measured["sound_onset"] = sound_onset
                 record["segments"].append(measured)
                 self.log.log("segment", **{k: v for k, v in measured.items() if k != "response"},
                              trial=segment.get("trial"), item=segment.get("item"),
@@ -430,6 +493,8 @@ class Player:
                     "expected_response": expected,
                     "correct": (1 if measured["correct"] else 0) if expected else None,
                 }
+                if segment.get("sounds"):
+                    row["sound"], row["sound_onset"] = measured["sound"], sound_onset
                 for key, value in (segment.get("item_values") or {}).items():
                     row.setdefault("item_" + key, value)
                 rows.append(row)
@@ -448,6 +513,7 @@ class Player:
             self.log.log("error", t=record["duration"], error=record["error"])
             raise
         finally:
+            self._hush()
             record["ended"] = now_iso()
             record["triggers"] = self.triggers
             record["presses"] = self.presses

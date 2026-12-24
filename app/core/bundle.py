@@ -9,7 +9,7 @@ of exactly what was run. The zip holds:
       README.txt          what is in here and how to run it
       runner/fmri_runner/ the runner -- the same code a local launch uses
       plans/<run>.json    the run plans, already checked
-      media/<sha>.<ext>   every picture those plans draw
+      media/<sha>.<ext>   every picture and sound those plans use
 
 Nothing in it talks back to the server.
 """
@@ -147,7 +147,7 @@ Run it
 What is in here
 {plans}
   runner/   the PsychoPy runner (Python 3.9+, PsychoPy 2023 or newer)
-  media/    {media} picture(s)
+  media/    {media} picture(s) and sound(s)
 """
 
 

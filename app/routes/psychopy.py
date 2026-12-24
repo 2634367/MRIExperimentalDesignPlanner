@@ -36,7 +36,7 @@ RUNNER_HTTP = "The PsychoPy runner's exchange with the designer (runner/), over 
 
 Plans = Annotated[
     list[dict[str, Any]],
-    Meta(description=f"1 to {MAX_PLANS} run plans (fmri-run-plan/1), as static/js/compile.js makes them.",
+    Meta(description=f"1 to {MAX_PLANS} run plans (fmri-run-plan/1 or /2), as static/js/compile.js makes them.",
          extra={"error": f"send 1 to {MAX_PLANS} run plans"}),
 ]
 

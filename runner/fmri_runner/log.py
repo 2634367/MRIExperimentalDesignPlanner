@@ -52,6 +52,18 @@ COLUMN_MEANINGS = {
 }
 
 
+# Only in the files of a run that plays sounds.
+SOUND_MEANINGS = {
+    "sound": {"Description": "What this screen played: the sound's name in the designer, or a tone's frequency"},
+    "sound_onset": {"Description": "When the sound left for the audio output, from t0, as PsychToolbox reports it; delay in "
+                                   "the scanner's own audio system is not included. n/a if it did not play", "Units": "s"},
+}
+
+
+def sound_columns(segments):
+    return list(SOUND_MEANINGS) if any(segment.get("sounds") for segment in segments) else []
+
+
 def bids_label(text, fallback):
     """BIDS labels are letters and digits only."""
     return "".join(c for c in str(text or "") if c.isascii() and c.isalnum()) or fallback
@@ -183,11 +195,12 @@ class Log:
         return path
 
     def open_events(self, name, segments=()):
-        columns = TSV_COLUMNS + [c for c in item_columns(segments) if c not in TSV_COLUMNS]
+        columns = TSV_COLUMNS + sound_columns(segments) + [c for c in item_columns(segments) if c not in TSV_COLUMNS]
         return EventsFile(self._write_path(name, "_events.tsv"), columns)
 
     def write_sidecar(self, name, segments, record):
         meanings = dict(COLUMN_MEANINGS)
+        meanings.update({column: SOUND_MEANINGS[column] for column in sound_columns(segments)})
         for column in item_columns(segments):
             meanings.setdefault(column, {"Description": f"The drawn item's {column[len('item_'):]} column"})
         sidecar = dict(meanings, StimulusPresentation={"SoftwareName": "PsychoPy", "SoftwareVersion": record.get("psychopy")},

@@ -28,7 +28,7 @@
       "route": "GET /api/experiments/{experiment_id}/figures/{name}"
     },
     {
-      "reason": "Picture bytes: MCP messages are JSON.",
+      "reason": "File bytes: MCP messages are JSON.",
       "route": "GET /api/experiments/{experiment_id}/media/{filename}"
     },
     {
@@ -84,7 +84,7 @@
       "route": "POST /api/experiments/{experiment_id}/figures"
     },
     {
-      "reason": "Picture bytes: MCP messages are JSON. Send the file to this route with the same key.",
+      "reason": "File bytes: MCP messages are JSON. Send the file to this route with the same key.",
       "route": "POST /api/experiments/{experiment_id}/media"
     },
     {

@@ -50,11 +50,11 @@ import os
 import tempfile
 from typing import Any, BinaryIO
 
-from app.core import encryption, images
+from app.core import encryption, images, sounds
 from app.core.db import BUCKET_EXPERIMENTS, BUCKET_MEDIA, BUCKET_RESULTS, BUCKET_SEEN, Record, Transaction
 from app.models import from_iso, to_iso, utc_now
 from app.models.experiments import NAME_MAX, BadDocumentError, Experiment, check_doc
-from app.models.media import MEDIA_DIR_NAME, SHA
+from app.models.media import MEDIA_DIR_NAME, SHA, describe
 from app.models.results import RUNS_PER_EXPERIMENT_MAX, TEXT_MAX
 from app.models.seen import ITEM_MAX, PARTICIPANT_MAX, RUN_KEY_MAX, VISIT_MAX
 from app.models.transfer import BadBundleError
@@ -73,7 +73,7 @@ RUN_KEYS = (
     "run", "started", "error", "aborted", "pauses", "pulses_seen", "pulses_expected", "frame_ms",
     "worst_onset_ms", "onset_error_ms", "dropped_frames", "pulse_gaps",
 )
-PICTURE_EXTENSIONS = ("png", "jpg", "gif", "webp")
+PICTURE_EXTENSIONS = ("png", "jpg", "gif", "webp", sounds.EXT)  # sounds travel in the same part
 
 
 def _name(record: Record) -> str:
@@ -370,15 +370,15 @@ def _finish(tx: Transaction, incoming: _Incoming, report: PartReport) -> None:
         raise BadBundleError(f"{where}: picture {incoming.sha} does not match its sha256")
     incoming.file.seek(0)
     try:
-        info = images.inspect(incoming.file.read())
-    except images.BadImageError as fault:
+        info = describe(incoming.file.read())
+    except (images.BadImageError, sounds.BadSoundError) as fault:
         raise BadBundleError(f"{where}: picture {incoming.sha}: {fault}") from None
     if not incoming.mapped:
         incoming.file.close()
         report.skipped += 1
         return
     record = tx.get(BUCKET_MEDIA, incoming.sha) or {
-        "sha": incoming.sha, "mime": info.mime, "ext": info.ext, "width": info.width, "height": info.height,
+        **info, "sha": incoming.sha,
         "size": incoming.size, "created_at": to_iso(_date(incoming.created_at, "experiment_pictures", "created_at")),
         "experiments": [],
     }

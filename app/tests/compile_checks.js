@@ -96,6 +96,50 @@ check( "a sparse run falls back between trials" , apart.sustain < packed.sustain
 check( "a geometric wait has a last rung" , Math.abs( run( "Timing.anticipatable( Object.assign( Schema.duration( 'geometric' , 2 , 4 ) , { p: 0.5 } ) , 1 )" ) - 1 / 7 ) < 1e-9 );
 check( "only a geometric wait has one" , run( "Timing.anticipatable( Schema.duration( 'fixed' , 2 ) , 1 )" ) === null );
 
+// Sound.
+run( `
+  var snd = Schema.blank( 'snd' );
+  var wavOf = ( c , seconds ) => ( { id: c.repeat( 64 ) , name: 'clip ' + c , ext: 'wav' , mime: 'audio/wav' , seconds: seconds , rate: 48000 , channels: 1 , size: 9 } );
+  snd.media = [ wavOf( 'a' , 0.5 ) , wavOf( 'b' , 3 ) , { id: 'c'.repeat( 64 ) , name: 'pic' , ext: 'png' , w: 4 , h: 3 } ];
+  var sl = Schema.list( 'L' );
+  sl.columns = [ Schema.column( 'Word' , 'text' ) , Schema.column( 'Clip' , 'sound' , [ 'word' ] ) ];
+  sl.items = [ Schema.item( { word: 'x' , clip: 'a'.repeat( 64 ) } ) , Schema.item( { word: 'y' , clip: 'b'.repeat( 64 ) } ) , Schema.item( { word: 'z' , clip: '' } ) ];
+  snd.lists.push( sl );
+  var st = Schema.trialType( 'T' );
+  st.list = sl.id; st.order = 'sequential';
+  st.phases = [
+    Schema.phase( 'hear' , Schema.duration( 'fixed' , 2 ) , [ Schema.textLayer( '{word}' ) , Schema.soundLayer( '{clip}' ) ] ),
+    Schema.phase( 'beep' , Schema.duration( 'fixed' , 1 ) , [ Object.assign( Schema.soundLayer() , { source: 'tone' , volume: 0.5 } ) ] ),
+  ];
+  snd.trial_types.push( st );
+  var sr = Schema.run( 'R' , st.id );
+  sr.instructions.layers = [ Schema.soundLayer( 'a'.repeat( 64 ) ) ];
+  sr.blocks[ 0 ].mix[ 0 ].count = 3;
+  snd.runs.push( sr );
+  snd.fixation.layers.push( Schema.soundLayer( 'a'.repeat( 64 ) ) );
+  snd = Schema.normalise( JSON.parse( JSON.stringify( snd ) ) );
+` );
+const heard = run( "Compile.runPlans( snd , X , snd.runs[ 0 ].id , { seed: 1 } )[ 0 ]" );
+const hears = heard.segments.filter( ( s ) => s.phase === "hear" );
+check( "a design with sound survives normalising unchanged" , run( "JSON.stringify( Schema.normalise( JSON.parse( JSON.stringify( snd ) ) ) ) === JSON.stringify( snd )" ) );
+check( "a plan with sound is format 2" , heard.format === "fmri-run-plan/2" );
+check( "a plan without is still format 1" , fullRun.format === "fmri-run-plan/1" && fullRun.segments.every( ( s ) => !( "sounds" in s ) ) );
+check( "each trial plays its own item's clip" , JSON.stringify( hears.map( ( s ) => ( s.sounds ? s.sounds[ 0 ].label : null ) ) ) === '["clip a","clip b",null]' );
+check( "sounds are never layers" , heard.segments.every( ( s ) => s.layers.every( ( l ) => l.kind !== "sound" ) ) );
+check( "a tone needs no file" , JSON.stringify( heard.segments.find( ( s ) => s.phase === "beep" ).sounds ) === '[{"kind":"tone","frequency":440,"seconds":0.2,"volume":0.5,"label":"440 Hz"}]' );
+check( "the plan lists the clips it plays" , Object.keys( heard.media ).sort().join() === "a".repeat( 64 ) + "," + "b".repeat( 64 ) && heard.media[ "b".repeat( 64 ) ].seconds === 3 );
+check( "instructions with only a sound still show" , heard.segments[ 0 ].kind === "instructions" && heard.segments[ 0 ].sounds.length === 1 );
+check( "a clip's id is not logged as an item's value" , !( "clip" in hears[ 0 ].item_values ) && hears[ 0 ].item_values.word === "x" );
+check( "the fixation mark holds no sound" , run( "snd.fixation.layers.every( ( l ) => l.kind !== 'sound' )" ) );
+const complaints = ( key ) => run( "Validate.check( snd ).filter( ( p ) => p.text === 'problems." + key + "' ).length" );
+check( "a clip longer than its phase is warned about" , complaints( "sound_too_long" ) === 1 );
+run( "snd.trial_types[ 0 ].filters = [ { column: 'word' , values: [ 'x' ] } ];" );
+check( "but not one the trial type cannot draw" , complaints( "sound_too_long" ) === 0 );
+check( "good sounds are no problem" , complaints( "missing_sound" ) + complaints( "template_not_sound" ) + complaints( "list_missing_sounds" ) + complaints( "missing_picture" ) === 0 );
+run( "snd.trial_types[ 0 ].phases[ 0 ].layers[ 1 ].media = '{word}'; snd.lists[ 0 ].items[ 2 ].values.clip = 'c'.repeat( 64 ); snd.runs[ 0 ].instructions.layers[ 0 ].media = 'd'.repeat( 64 );" );
+check( "a wrong column, a picture as a sound and a lost sound are" , complaints( "template_not_sound" ) === 1 && complaints( "list_missing_sounds" ) === 1 && complaints( "missing_sound" ) === 1 );
+check( "a sound knows where it is used" , run( "Validate.usages( snd , 'media' , 'd'.repeat( 64 ) ).join()" ) === "R" );
+
 // Limits.
 const warned = ( key ) => run( "Validate.check( lim ).filter( ( p ) => p.text === 'problems." + key + "' ).length" );
 run( "var lim = Schema.normalise( JSON.parse( JSON.stringify( doc ) ) );" );

@@ -19,16 +19,18 @@ The order below is one that works, not one the app enforces. **Things to fix** o
 A prompt list is a table of what varies from trial to trial: the word, the picture, the answer, a category to balance.
 
 1. Open **Prompts** and press **New prompt list**. Give it a **List name**.
-2. A new list has two **Columns**: Text and Image. Each column has a **Label**, a **Key** and a **Type** (**Text**, **Picture** or **Number**). Press **Add column** and add one called Category.
+2. A new list has two **Columns**: Text and Image. Each column has a **Label**, a **Key** and a **Type** (**Text**, **Picture**, **Sound** or **Number**). Press **Add column** and add one called Category.
 3. Under **Items**, press **Add item** and fill in a few rows.
 
 For a long list, use **Import CSV / paste**. The first row names the columns. Names that match a column fill it, and new names become new columns. Under **Existing items**, choose **Keep them, add these** or **Replace them**. In a picture column, a web address is downloaded and a copy kept. A picture's name matches one already on the **Pictures** screen.
 
 The key is what a layer uses to show a column, written `{text}` or `{category}`. Renaming a key updates every layer that uses it.
 
-### Pictures
+### Pictures & sounds
 
-**Pictures** holds every picture the experiment can show. Use **Upload pictures**, drop files on the screen, or paste **Or a picture's web address** and press **Download a copy**. The server keeps its own copy, so a run never depends on the original site. PNG, JPEG, GIF and WebP are accepted.
+**Pictures & sounds** holds every picture the experiment can show and every sound it can play. Use **Upload files**, drop files on the screen, or paste **Or a picture's web address** and press **Download a copy**. The server keeps its own copy, so a run never depends on the original site. PNG, JPEG, GIF and WebP are accepted.
+
+Sounds can be MP3, M4A, WAV or anything else your browser can play. They are converted to one format as you upload them, so every player plays the same thing. To use a different sound on each trial, give the prompt list a column of type **Sound**.
 
 ## Trial types and phases
 
@@ -69,11 +71,13 @@ A response key must not also be the **Trigger key**. **Things to fix** flags tha
 
 ### What is on screen
 
-Under **On screen**, add layers: **Text**, **Picture**, **Shape** or **Fixation mark**. Layers stack in order, and the preview shows the result. **One trial** shows the whole trial to scale.
+Under **On screen**, add layers: **Text**, **Picture**, **Shape**, **Sound** or **Fixation mark**. Layers stack in order, and the preview shows the result. **One trial** shows the whole trial to scale.
 
 Sizes and positions are in screen heights, as in PsychoPy's height units. The screen is 1 tall, the middle is 0,0, the top is +0.5 and the right edge is +0.8 on a 16:10 screen.
 
 A layer's text can mix words and `{column}` values. **Insert:** adds one for you. A picture layer can use **From column**. A layer that comes out empty is not drawn, so one trial type can serve items with and without a picture.
+
+A **Sound** layer plays a file, or a **Tone** with its own frequency and length. It starts when the phase starts and stops when the phase ends. The checks warn you if a sound is longer than its phase can be. Press the speaker button on the layer to hear it. A speaker mark on the preview shows that a screen plays something.
 
 Press **Play this trial** to see one trial with a chosen item.
 

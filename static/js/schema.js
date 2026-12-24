@@ -14,7 +14,7 @@
 //   budget       hours_available, participants, count_overhead,
 //                sessions_per_week, weeks_available (0: not set)
 //   hrf          the double-gamma response every graph models (static/js/hrf.js)
-//   media[]      pictures: { id (sha256), name, ext, w, h, ... }
+//   media[]      pictures: { id (sha256), name, ext, w, h, ... }, and sounds: { id, name, ext "wav", seconds, rate, channels, ... }
 //   lists[]      prompt lists: { columns[{ key, label, type }], items[{ id, values{} }] }
 //   trial_types[] { list, filters[{ column, values[] }] (all must match), order, balance_by, no_repeat (run|session|study|none),
 //                  phases[{ duration, layers[], response{ keys, ends_phase, correct }, modelled }] }
@@ -79,7 +79,7 @@ const Schema = {
   // (static/js/timing.js), which gives the participant nothing to anticipate.
   DEFAULT_JITTER: "geometric",
   JITTER_MODES: [ "geometric" , "uniform" , "exponential" ],
-  LAYER_KINDS: [ "text" , "image" , "shape" , "fixation" ],
+  LAYER_KINDS: [ "text" , "image" , "shape" , "fixation" , "sound" ],
   // What the run clock starts on. Which is right depends on the scanner:
   //   last_dummy     the last dummy pulse
   //   after_dummies  the pulse after it, where a pulse marks the start of its
@@ -87,7 +87,7 @@ const Schema = {
   //   first_pulse    the very first, where none come during the dummy volumes
   T0_MODES: [ "last_dummy" , "after_dummies" , "first_pulse" ],
   SHAPES: [ "circle" , "square" , "triangle" , "diamond" , "cross" , "polygon" ],
-  COLUMN_TYPES: [ "text" , "image" , "number" ],
+  COLUMN_TYPES: [ "text" , "image" , "sound" , "number" ],
   STEP_KINDS: [ "run" , "scan" , "break" , "group" ],
   // Repeats: how far a trial type keeps from showing an item again. "study"
   // shows every item once before any repeats, over all of a participant's
@@ -144,6 +144,19 @@ const Schema = {
   },
   shapeLayer( shape ) {
     return { id: this.uid( "l" ) , kind: "shape" , shape: shape || "circle" , sides: 5 , pos: [ 0 , 0 ] , size: 0.1 , color: "" , fill: true , ori: 0 , line_width: 3 };
+  },
+  // Heard, not drawn: a file from the library (or the item's sound column),
+  // or a tone. It starts with its screen and stops with it.
+  soundLayer( media ) {
+    return { id: this.uid( "l" ) , kind: "sound" , source: "file" , media: media || "" , frequency: 440 , seconds: 0.2 , volume: 1 };
+  },
+  // Whether a doc.media entry is a sound; the rest are pictures.
+  isSound( entry ) {
+    return entry.ext === "wav";
+  },
+  // A column whose values are media ids, which mean nothing as text.
+  isMediaColumn( column ) {
+    return column.type === "image" || column.type === "sound";
   },
   fixationLayer() {
     return { id: this.uid( "l" ) , kind: "fixation" };
@@ -278,6 +291,13 @@ const Schema = {
     const layer = ( raw ) => {
       const kind = this.LAYER_KINDS.includes( raw && raw.kind ) ? raw.kind : "text";
       if ( kind === "fixation" ) return { id: id( raw && raw.id , "l" ) , kind: kind };
+      if ( kind === "sound" ) {
+        const sound = Object.assign( this.soundLayer() , raw );
+        return {
+          id: id( raw.id , "l" ) , kind: kind , source: sound.source === "tone" ? "tone" : "file" , media: str( sound.media ),
+          frequency: num( sound.frequency , 440 , 20 , 20000 ) , seconds: num( sound.seconds , 0.2 , 0.01 , 3600 ) , volume: num( sound.volume , 1 , 0 , 1 ),
+        };
+      }
       const base = kind === "image" ? this.imageLayer() : kind === "shape" ? this.shapeLayer() : this.textLayer();
       const out = Object.assign( base , raw || {} , { id: id( raw && raw.id , "l" ) , kind: kind , pos: pos( raw && raw.pos ) } );
       if ( kind === "text" ) {
@@ -387,9 +407,9 @@ const Schema = {
         font: str( doc.display && doc.display.font , "Arial" ) || "Arial",
         aspect: num( doc.display && doc.display.aspect , 1.6 , 0.5 , 4 ),
       },
-      // The mark cannot show itself, or compile would never finish.
+      // The mark cannot show itself, or compile would never finish, and it is a mark, not a sound.
       fixation: {
-        layers: doc.fixation && Array.isArray( doc.fixation.layers ) ? layers( doc.fixation.layers ).filter( ( l ) => l.kind !== "fixation" ) : this.fixationMark(),
+        layers: doc.fixation && Array.isArray( doc.fixation.layers ) ? layers( doc.fixation.layers ).filter( ( l ) => l.kind !== "fixation" && l.kind !== "sound" ) : this.fixationMark(),
       },
       jitter: jitter,
       // One seed decides every jitter and item, so it is the whole lock.
@@ -419,7 +439,10 @@ const Schema = {
         max_session_minutes: num( doc.limits && doc.limits.max_session_minutes , 0 , 0 , 1440 ),
         max_runs_per_session: Math.round( num( doc.limits && doc.limits.max_runs_per_session , 0 , 0 , 1000 ) ),
       },
-      media: arr( doc.media ).filter( ( m ) => m && /^[0-9a-f]{64}$/.test( m.id ) ).map( ( m ) => ( {
+      media: arr( doc.media ).filter( ( m ) => m && /^[0-9a-f]{64}$/.test( m.id ) ).map( ( m ) => ( this.isSound( m ) ? {
+        id: m.id , name: str( m.name , m.id.slice( 0 , 10 ) ) , ext: "wav" , mime: str( m.mime ) ,
+        seconds: num( m.seconds , 0 , 0 ) , rate: num( m.rate , 48000 , 1 ) , channels: num( m.channels , 1 , 1 , 2 ) , size: num( m.size , 0 , 0 ),
+      } : {
         id: m.id , name: str( m.name , m.id.slice( 0 , 10 ) ) , ext: str( m.ext , "png" ) , mime: str( m.mime ) ,
         w: Math.round( num( m.w , 1 , 1 ) ) , h: Math.round( num( m.h , 1 , 1 ) ) , size: num( m.size , 0 , 0 ) , source_url: str( m.source_url ),
       } ) ),

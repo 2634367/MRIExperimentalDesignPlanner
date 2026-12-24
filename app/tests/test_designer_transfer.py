@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import wave
 from typing import Any
 
 from PIL import Image
@@ -26,6 +27,14 @@ def png(color: tuple[int, int, int] = (200, 0, 0)) -> bytes:
 
 def doc(name: str, **extra: Any) -> dict[str, Any]:
     return {"name": name, "format_version": 1, **extra}
+
+
+def wav(seconds: float) -> bytes:
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as sound:
+        sound.setparams((1, 2, 48_000, 0, "NONE", ""))
+        sound.writeframes(bytes(int(seconds * 48_000) * 2))
+    return buffer.getvalue()
 
 
 def run_summary(experiment_id: str, name: str = "run-1@2026-01-01") -> dict[str, Any]:
@@ -76,6 +85,13 @@ class DesignerTransfer(TransferCase):
 
     def picture_file(self, store: Any) -> Any:
         return store.storage_dir / media.MEDIA_DIR_NAME / f"{self.row['id']}.png"
+
+    def test_a_sound_moves_with_its_length(self) -> None:
+        sound = media.add_media(self.store, self.store.storage_dir, wav(0.25), self.faces.id).row()
+        status, reply = self.move()
+        self.assertEqual(status, 200, reply)
+        new = self.owned(self.target_store, reply["user_id"])["Faces"]["id"]
+        self.assertEqual(media.media_in(self.target_store, sound["id"], new).row(), sound)
 
     def test_a_move_takes_what_the_account_owns_alone_and_copies_the_rest(self) -> None:
         self.assertTrue(self.picture_file(self.store).is_file())

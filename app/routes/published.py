@@ -42,7 +42,7 @@ class ExperimentPath(RequestType):
 class Publish(RequestType):
     experiment_id: ExperimentID
     version: Annotated[str, Meta(description="The version the first part answered; empty to start a publish.")] = ""
-    plans: Annotated[list[Any] | None, Meta(description="Run plans (fmri-run-plan/1), as the browser compiles them.")] = None
+    plans: Annotated[list[Any] | None, Meta(description="Run plans (fmri-run-plan/1 or /2), as the browser compiles them.")] = None
     figures: Annotated[list[Any] | None, Meta(description="Figures: {name, svg, png}, png as base64.")] = None
     finish: Annotated[bool, Meta(description="True on the last part: it becomes the published copy.")] = False
     seed: Annotated[int | None, Meta(description="The design's seed, recorded with the publish.")] = None
@@ -163,7 +163,7 @@ class PublishedFile(RequestType):
 @route(
     "GET /api/experiments/{experiment_id}/published/plans/{name}", summary="Get a published run plan",
     tag="Experiments", errors=(404,),
-    description="One run plan of the last publish, as fmri-run-plan/1 JSON: what a runner plays. name is "
+    description="One run plan of the last publish, as fmri-run-plan/1 or /2 JSON: what a runner plays. name is "
     "<label>.json from the manifest.",
     mcp_http="A runner fetches its plans over HTTP with its key; get_published lists them.",
 )

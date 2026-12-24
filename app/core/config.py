@@ -495,7 +495,7 @@ class Config:
     # api_keys_enabled off it is not registered either.
     mcp_enabled: bool = True
 
-    # The largest picture an upload or a URL fetch may bring in.
+    # The largest picture or sound an upload, or picture a URL fetch, may bring in.
     media_max_bytes: int = 20 * 1024 * 1024
 
     # psychopy.launch and psychopy.python, as written; app/core/psychopy.py

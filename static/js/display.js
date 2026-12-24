@@ -100,5 +100,10 @@ const Display = {
     this.render( box , Compile.resolveLayers( doc , layers , item , list ) , {
       background: doc.display.background , font: doc.display.font , mediaUrl: mediaUrl,
     } );
+    // Sound has nothing to show, so say that there is some.
+    if ( layers.some( ( layer ) => layer.kind === "sound" ) ) {
+      const title = I18n.get( "layers.plays_sound" );
+      box.appendChild( Dom.el( "i" , { class: "bi bi-volume-up-fill disp-sound" , attrs: { role: "img" , title: title , "aria-label": title } } ) );
+    }
   },
 };

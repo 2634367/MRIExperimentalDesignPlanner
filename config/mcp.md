@@ -1818,7 +1818,7 @@ Routes an API key may call that have no tool, and why.
 | [`GET /api/experiments/{experiment_id}/calendar.ics`](api.md#get-apiexperimentsexperiment_idcalendarics) | A file, not JSON: it goes over HTTP, with the same key. |
 | [`GET /api/experiments/{experiment_id}/figures`](api.md#get-apiexperimentsexperiment_idfigures) | Figures are drawn in the browser; their bytes are fetched over HTTP. |
 | [`GET /api/experiments/{experiment_id}/figures/{name}`](api.md#get-apiexperimentsexperiment_idfiguresname) | Figure bytes: MCP messages are JSON. |
-| [`GET /api/experiments/{experiment_id}/media/{filename}`](api.md#get-apiexperimentsexperiment_idmediafilename) | Picture bytes: MCP messages are JSON. |
+| [`GET /api/experiments/{experiment_id}/media/{filename}`](api.md#get-apiexperimentsexperiment_idmediafilename) | File bytes: MCP messages are JSON. |
 | [`GET /api/experiments/{experiment_id}/published/figures/{name}`](api.md#get-apiexperimentsexperiment_idpublishedfiguresname) | Figure bytes: MCP messages are JSON. |
 | [`GET /api/experiments/{experiment_id}/published/plans/{name}`](api.md#get-apiexperimentsexperiment_idpublishedplansname) | A runner fetches its plans over HTTP with its key; get_published lists them. |
 | [`GET /api/experiments/{experiment_id}/results`](api.md#get-apiexperimentsexperiment_idresults) | The PsychoPy runner's exchange with the designer (runner/), over HTTP with the same key. |
@@ -1832,7 +1832,7 @@ Routes an API key may call that have no tool, and why.
 | [`POST /api/admin/users/{user_id}/keys`](api.md#post-apiadminusersuser_idkeys) | Makes an API key, which no MCP tool does. |
 | [`POST /api/experiments/{experiment_id}/bundle`](api.md#post-apiexperimentsexperiment_idbundle) | A zip download: A file, not JSON: it goes over HTTP, with the same key. |
 | [`POST /api/experiments/{experiment_id}/figures`](api.md#post-apiexperimentsexperiment_idfigures) | Figures are drawn in the browser. |
-| [`POST /api/experiments/{experiment_id}/media`](api.md#post-apiexperimentsexperiment_idmedia) | Picture bytes: MCP messages are JSON. Send the file to this route with the same key. |
+| [`POST /api/experiments/{experiment_id}/media`](api.md#post-apiexperimentsexperiment_idmedia) | File bytes: MCP messages are JSON. Send the file to this route with the same key. |
 | [`POST /api/experiments/{experiment_id}/media/url`](api.md#post-apiexperimentsexperiment_idmediaurl) | Adding pictures is part of editing a design in the browser; a picture's bytes never pass through MCP. |
 | [`POST /api/experiments/{experiment_id}/publish`](api.md#post-apiexperimentsexperiment_idpublish) | Publishing compiles the plans in the browser. |
 | [`POST /api/experiments/{experiment_id}/report`](api.md#post-apiexperimentsexperiment_idreport) | A document download: A file, not JSON: it goes over HTTP, with the same key. |

@@ -7,21 +7,44 @@ import io
 import json
 import tempfile
 import unittest
+import wave
 import zipfile
 from pathlib import Path
 
 from PIL import Image
 
-from app.core import bundle, db, fetch_image, images
+from app.core import bundle, db, fetch_image, images, sounds
 from app.models import experiments, media, plans, share_links, users
 from app.models.experiments import NoSuchExperimentError, NotOwnerError, RevisionConflictError
 from app.models.share_links import ShareLinkInvalidError
+from app.routes import media as media_routes
 
 
 def png(color: tuple[int, int, int] = (200, 0, 0)) -> bytes:
     buffer = io.BytesIO()
     Image.new("RGB", (40, 20), color).save(buffer, format="PNG")
     return buffer.getvalue()
+
+
+def wav(seconds: float = 0.5, channels: int = 1, rate: int = 48_000, width: int = 2) -> bytes:
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as sound:
+        sound.setnchannels(channels)
+        sound.setsampwidth(width)
+        sound.setframerate(rate)
+        sound.writeframes(bytes(int(seconds * rate) * channels * width))
+    return buffer.getvalue()
+
+
+def sound_plan(sha: str = "b" * 64) -> dict:
+    made = plan()
+    made["format"] = plans.FORMAT_SOUND
+    made["segments"][1]["sounds"] = [
+        {"kind": "file", "media": sha, "volume": 1, "label": "cat"},
+        {"kind": "tone", "frequency": 440, "seconds": 0.2, "volume": 0.5, "label": "440 Hz"},
+    ]
+    made["media"][sha] = {"ext": "wav", "seconds": 0.5}
+    return made
 
 
 def doc(name: str = "Study") -> dict:
@@ -178,6 +201,65 @@ class MediaTest(DesignerTestCase):
             images.inspect(b'<svg xmlns="http://www.w3.org/2000/svg"/>')
         with self.assertRaises(images.BadImageError):
             images.inspect(png()[:30])
+
+
+class SoundTest(DesignerTestCase):
+    def test_a_sound_is_kept_with_its_length(self) -> None:
+        mine = experiments.create_experiment(self.store, self.alice.id, doc())
+        row = media.add_media(self.store, self.storage, wav(0.5, 2), mine.id).row()
+        self.assertEqual((row["ext"], row["mime"], row["seconds"], row["rate"], row["channels"]), ("wav", "audio/wav", 0.5, 48_000, 2))
+        self.assertNotIn("w", row)
+        found = media.media_in(self.store, row["id"], mine.id)
+        self.assertEqual(found.row(), row)
+        files = media_routes.files_for_plans(self.store, self.storage, mine.id, [sound_plan(row["id"])])
+        self.assertEqual(list(files), [row["id"] + ".wav"])
+
+    def test_other_formats_and_broken_files_are_refused(self) -> None:
+        good = wav()
+        empty = wav(0)
+        for data in (wav(rate=44_100), wav(width=1), wav(channels=3), empty, good[:30], good[:-100], b"RIFF\0\0\0\0WAVE"):
+            with self.assertRaises(sounds.BadSoundError):
+                media.describe(data)
+
+    def test_webp_is_still_a_picture(self) -> None:
+        buffer = io.BytesIO()
+        Image.new("RGB", (4, 3)).save(buffer, format="WEBP")
+        self.assertEqual(buffer.getvalue()[:4], b"RIFF")
+        self.assertEqual(media.describe(buffer.getvalue())["ext"], "webp")
+
+    def test_a_picture_record_from_before_sounds_still_loads(self) -> None:
+        mine = experiments.create_experiment(self.store, self.alice.id, doc())
+        record = media.add_media(self.store, self.storage, png(), mine.id).to_record()
+        self.assertFalse({"seconds", "rate", "channels"} & set(record))
+        self.assertEqual(media.Media.from_record(record).row()["w"], 40)
+
+
+class SoundPlanTest(unittest.TestCase):
+    def test_a_plan_with_sound_passes(self) -> None:
+        plans.check_plan(sound_plan())
+
+    def refused(self, change) -> None:
+        bad = sound_plan()
+        change(bad)
+        with self.assertRaises(plans.BadPlanError):
+            plans.check_plan(bad)
+
+    def test_only_format_2_plays_sound(self) -> None:
+        self.refused(lambda p: p.update(format=plans.FORMAT))
+
+    def test_bad_sounds_are_refused(self) -> None:
+        def sound(index, **values):
+            return lambda p: p["segments"][1]["sounds"][index].update(values)
+        self.refused(sound(0, media="../x"))
+        self.refused(sound(0, volume=2))
+        self.refused(sound(1, frequency=0))
+        self.refused(sound(1, script="x"))
+        self.refused(lambda p: p.update(media={}))
+        self.refused(lambda p: p["segments"][1].update(sounds=[]))
+
+    def test_a_picture_cannot_be_played_nor_a_sound_drawn(self) -> None:
+        self.refused(lambda p: p["media"].update({"b" * 64: {"ext": "png", "w": 1, "h": 1}}))
+        self.refused(lambda p: p["segments"][1]["layers"].append({"kind": "image", "media": "b" * 64, "pos": [0, 0], "height": 1}))
 
 
 class PlanTest(unittest.TestCase):

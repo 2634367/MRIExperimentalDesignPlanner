@@ -268,7 +268,7 @@ auth:
 
 # The designer's pictures. [live]
 media:
-  # The largest picture accepted, whether uploaded or fetched from a URL.
+  # The largest picture or sound accepted, uploaded or (pictures) fetched from a URL.
   # server.body_limit_bytes must leave room for it (an upload is the raw
   # file as the request body).
   max_mb: 20

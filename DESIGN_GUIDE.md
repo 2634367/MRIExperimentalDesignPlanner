@@ -7,7 +7,7 @@ Words in **bold** are the app's own labels.
 ## The model in one picture
 
 ```
-Prompt lists        what varies from trial to trial (words, pictures, answers, categories)
+Prompt lists        what varies from trial to trial (words, pictures, sounds, answers, categories)
    |
 Trial types         one kind of trial: phases, timing, what is on screen, which list it draws from
    |
@@ -43,7 +43,7 @@ Three ideas run through everything:
 | Set limits on run or session length | Overview | Limits |
 | See everything that is wrong | Overview | Things to fix |
 | Enter stimuli, answers, categories | Prompts | Columns, Items, Import CSV / paste |
-| Upload pictures | Pictures | |
+| Upload pictures and sounds | Pictures & sounds | |
 | Set TR, dummy volumes, trigger key, t0 | Scanner & display | Scanner |
 | Set quit and continue keys | Scanner & display | Keys |
 | Set the one fixation mark | Scanner & display | Fixation mark |
@@ -81,7 +81,7 @@ Write down every kind of trial: each task, each control, each held-out set that 
 
 ### 2. Build the prompt lists
 
-One list per pool of stimuli. Give it a column for everything that varies or that you will balance or filter on: the text, a picture, the answer, a category, which set an item belongs to. Trial types then take the part of the list they need with filter rows. See [Categories, sets and filter rows](#categories-sets-and-filter-rows).
+One list per pool of stimuli. Give it a column for everything that varies or that you will balance or filter on: the text, a picture, a sound, the answer, a category, which set an item belongs to. Trial types then take the part of the list they need with filter rows. See [Categories, sets and filter rows](#categories-sets-and-filter-rows).
 
 ### 3. Build the trial types
 

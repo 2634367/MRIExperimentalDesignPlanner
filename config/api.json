@@ -11196,7 +11196,7 @@
                     "type": "string"
                   },
                   "plans": {
-                    "description": "1 to 64 run plans (fmri-run-plan/1), as static/js/compile.js makes them.",
+                    "description": "1 to 64 run plans (fmri-run-plan/1 or /2), as static/js/compile.js makes them.",
                     "items": {
                       "type": "object"
                     },
@@ -12079,7 +12079,7 @@
                     "type": "string"
                   },
                   "plans": {
-                    "description": "1 to 64 run plans (fmri-run-plan/1), as static/js/compile.js makes them.",
+                    "description": "1 to 64 run plans (fmri-run-plan/1 or /2), as static/js/compile.js makes them.",
                     "items": {
                       "type": "object"
                     },
@@ -12158,7 +12158,7 @@
     },
     "/api/experiments/{experiment_id}/media": {
       "post": {
-        "description": "The body is the picture's bytes. A browser session sends its csrf token in the X-CSRF-Token header. A picture over media.max_mb is refused with a 413.",
+        "description": "The body is the file's bytes: a PNG, JPEG, GIF or WebP picture, or a sound as 16-bit PCM WAV at 48 kHz, mono or stereo (the designer converts other formats before it uploads them). A browser session sends its csrf token in the X-CSRF-Token header. A file over media.max_mb is refused with a 413.",
         "operationId": "post_api_experiments_experiment_id_media",
         "parameters": [
           {
@@ -12196,36 +12196,61 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "channels": {
+                      "description": "1 (mono) or 2 (stereo) for a sound; null for a picture.",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
                     "ext": {
                       "type": "string"
                     },
                     "h": {
-                      "description": "Height in pixels.",
-                      "type": "integer"
+                      "description": "A picture's height in pixels; null for a sound.",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
                     },
                     "id": {
-                      "description": "The picture's SHA-256, which is its name.",
+                      "description": "The file's SHA-256, which is its name.",
                       "type": "string"
                     },
                     "mime": {
                       "type": "string"
+                    },
+                    "rate": {
+                      "description": "A sound's samples per second; null for a picture.",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "seconds": {
+                      "description": "A sound's length; null for a picture.",
+                      "type": [
+                        "number",
+                        "null"
+                      ]
                     },
                     "size": {
                       "description": "Bytes.",
                       "type": "integer"
                     },
                     "w": {
-                      "description": "Width in pixels.",
-                      "type": "integer"
+                      "description": "A picture's width in pixels; null for a sound.",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
                     "ext",
-                    "h",
                     "id",
                     "mime",
-                    "size",
-                    "w"
+                    "size"
                   ],
                   "type": "object"
                 }
@@ -12260,11 +12285,11 @@
             "apiKey": []
           }
         ],
-        "summary": "Upload a picture",
+        "summary": "Upload a picture or sound",
         "tags": [
           "Experiments"
         ],
-        "x-mcp-http": "Picture bytes: MCP messages are JSON. Send the file to this route with the same key."
+        "x-mcp-http": "File bytes: MCP messages are JSON. Send the file to this route with the same key."
       }
     },
     "/api/experiments/{experiment_id}/media/url": {
@@ -12311,19 +12336,43 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "channels": {
+                      "description": "1 (mono) or 2 (stereo) for a sound; null for a picture.",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
                     "ext": {
                       "type": "string"
                     },
                     "h": {
-                      "description": "Height in pixels.",
-                      "type": "integer"
+                      "description": "A picture's height in pixels; null for a sound.",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
                     },
                     "id": {
-                      "description": "The picture's SHA-256, which is its name.",
+                      "description": "The file's SHA-256, which is its name.",
                       "type": "string"
                     },
                     "mime": {
                       "type": "string"
+                    },
+                    "rate": {
+                      "description": "A sound's samples per second; null for a picture.",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "seconds": {
+                      "description": "A sound's length; null for a picture.",
+                      "type": [
+                        "number",
+                        "null"
+                      ]
                     },
                     "size": {
                       "description": "Bytes.",
@@ -12334,18 +12383,19 @@
                       "type": "string"
                     },
                     "w": {
-                      "description": "Width in pixels.",
-                      "type": "integer"
+                      "description": "A picture's width in pixels; null for a sound.",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
                     "ext",
-                    "h",
                     "id",
                     "mime",
                     "size",
-                    "source_url",
-                    "w"
+                    "source_url"
                   ],
                   "type": "object"
                 }
@@ -12401,7 +12451,7 @@
             }
           },
           {
-            "description": "The picture's id and extension: <id>.<ext>.",
+            "description": "The file's id and extension: <id>.<ext>.",
             "in": "path",
             "name": "filename",
             "required": true,
@@ -12420,7 +12470,7 @@
                 }
               }
             },
-            "description": "The picture, in its own image type, with a long private cache: its address is its content."
+            "description": "The file, in its own type, with a long private cache: its address is its content."
           },
           "400": {
             "$ref": "#/components/responses/E400"
@@ -12446,11 +12496,11 @@
             "apiKey": []
           }
         ],
-        "summary": "Get a picture",
+        "summary": "Get a picture or sound",
         "tags": [
           "Experiments"
         ],
-        "x-mcp-http": "Picture bytes: MCP messages are JSON."
+        "x-mcp-http": "File bytes: MCP messages are JSON."
       }
     },
     "/api/experiments/{experiment_id}/outline": {
@@ -12662,7 +12712,7 @@
                     "type": "boolean"
                   },
                   "plans": {
-                    "description": "Run plans (fmri-run-plan/1), as the browser compiles them.",
+                    "description": "Run plans (fmri-run-plan/1 or /2), as the browser compiles them.",
                     "oneOf": [
                       {
                         "type": "array"
@@ -12953,7 +13003,7 @@
     },
     "/api/experiments/{experiment_id}/published/plans/{name}": {
       "get": {
-        "description": "One run plan of the last publish, as fmri-run-plan/1 JSON: what a runner plays. name is <label>.json from the manifest.",
+        "description": "One run plan of the last publish, as fmri-run-plan/1 or /2 JSON: what a runner plays. name is <label>.json from the manifest.",
         "operationId": "get_api_experiments_experiment_id_published_plans_name",
         "parameters": [
           {
@@ -21696,7 +21746,7 @@
                     "type": "string"
                   },
                   "plans": {
-                    "description": "1 to 64 run plans (fmri-run-plan/1), as static/js/compile.js makes them.",
+                    "description": "1 to 64 run plans (fmri-run-plan/1 or /2), as static/js/compile.js makes them.",
                     "items": {
                       "type": "object"
                     },
@@ -22407,7 +22457,7 @@
                 }
               }
             },
-            "description": "The picture, in its own image type"
+            "description": "The file, in its own type"
           },
           "400": {
             "$ref": "#/components/responses/E400"
@@ -22423,7 +22473,7 @@
           }
         },
         "security": [],
-        "summary": "A picture, through a share link",
+        "summary": "A picture or sound, through a share link",
         "tags": [
           "Share links"
         ]

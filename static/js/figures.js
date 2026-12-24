@@ -76,6 +76,14 @@ const Figures = {
     Charts.node( "rect" , { x: x , y: y , width: w , height: h , rx: 3 , fill: "none" , stroke: pal.axis } , svg );
   },
 
+  // The mark of a screen that plays a sound, 14 by 12, on its own dark plate
+  // so it shows on any background.
+  speaker( svg , x , y ) {
+    Charts.node( "rect" , { x: x - 2 , y: y - 1 , width: 18 , height: 14 , rx: 2 , fill: "#000000" , "fill-opacity": 0.6 } , svg );
+    Charts.node( "path" , { d: "M" + x + " " + ( y + 4 ) + "h3l4 -3v10l-4 -3h-3z" , fill: "#ffffff" } , svg );
+    Charts.node( "path" , { d: "M" + ( x + 9 ) + " " + ( y + 3.5 ) + "q2 2.5 0 5M" + ( x + 11 ) + " " + ( y + 1.5 ) + "q4 4.5 0 9" , fill: "none" , stroke: "#ffffff" , "stroke-width": 1.2 } , svg );
+  },
+
   screenText( parent , doc , layer , X , Y , h ) {
     const size = layer.height * h;
     const perLine = Math.max( 1 , Math.floor( ( layer.wrap || 1.2 ) / ( layer.height * 0.5 ) ) );
@@ -226,6 +234,7 @@ const Figures = {
     parts.forEach( ( part , index ) => {
       const cx = 16 + slot * ( index + 0.5 );
       this.screen( svg , pal , doc , cx - screenWidth / 2 , 52 , screenWidth , screenHeight , screens[ index ] );
+      if ( part.phase.layers.some( ( layer ) => layer.kind === "sound" ) ) this.speaker( svg , cx + screenWidth / 2 - 18 , 52 + screenHeight - 16 );
       Charts.text( svg , cx , labels , fit( part.label , 6.2 ) , { "text-anchor": "middle" , fill: pal.text , "font-size": 11 , "font-weight": 600 } );
       Charts.text( svg , cx , labels + 13 , part.sub , { "text-anchor": "middle" , fill: pal.series[ 0 ] , "font-size": 10.5 } );
       const d = part.phase.duration;

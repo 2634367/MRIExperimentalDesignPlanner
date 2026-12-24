@@ -2,7 +2,7 @@
 
 A web app for designing fMRI experiments, and a standalone PsychoPy runner that plays them in the scanner.
 
-You build a design in the browser: prompt lists, pictures, trial types with fixed or jittered phases, runs of blocks, sessions of runs and other scans. The app shows what that design costs in scanner hours, models the haemodynamic response, and writes a report. A design then compiles to a run plan. The run plan is the one file both players read.
+You build a design in the browser: prompt lists, pictures, sounds, trial types with fixed or jittered phases, runs of blocks, sessions of runs and other scans. The app shows what that design costs in scanner hours, models the haemodynamic response, and writes a report. A design then compiles to a run plan. The run plan is the one file both players read.
 
 The app is generic. It knows nothing about any one study. It does not solve for a design: you set the counts and it reports what they come to.
 
@@ -17,7 +17,7 @@ Other documents:
 ## How it fits together
 
 ```
-design document  --compile.js (in the browser)-->  run plan (fmri-run-plan/1)
+design document  --compile.js (in the browser)-->  run plan (fmri-run-plan/1, or /2 if it plays sounds)
                                                      |-- stage.js        plays it in a browser tab
                                                      `-- fmri_runner     plays it in PsychoPy
 ```
@@ -96,11 +96,11 @@ Settings you are most likely to touch:
 | `server.secure_cookies` | `true` | `false` only for plain `http://localhost`. |
 | `server.mcp` | `true` | `false` removes `/mcp`. |
 | `auth.api_keys` | `true` | `false` closes API keys completely. |
-| `media.max_mb` | `20` | The largest picture accepted. |
+| `media.max_mb` | `20` | The largest picture or sound accepted. Sounds are kept as 48 kHz WAV: 20 MB is about 1 min 49 s of stereo or 3 min 38 s of mono. |
 | `psychopy.launch` | `auto` | Whether Run in PsychoPy can start PsychoPy on this machine. See below. |
 | `psychopy.python` | `auto` | The Python that has PsychoPy, or `auto` to look for it. |
 
-The state directory holds `app.db` and `storage/` (pictures, published copies and launches). Back up the state directory and `config/config.yaml` together. The secret key encrypts every database record, so each is useless without the other.
+The state directory holds `app.db` and `storage/` (pictures, sounds, published copies and launches). Back up the state directory and `config/config.yaml` together. The secret key encrypts every database record, so each is useless without the other.
 
 ## Run it in Docker
 
@@ -162,7 +162,7 @@ The sidebar shows the design screens once an experiment is open.
 | Design | Results | How each run brought back went: screens shown, onset error, dropped frames, pulses, and a verdict. Not on a share link. |
 | Setup | Overview | Name and identity fields, scanner hours, calendar, limits, trial totals, Things to fix. |
 | Setup | Prompts | Prompt lists: columns, items, CSV import and export. |
-| Setup | Pictures | Every picture the experiment can show. |
+| Setup | Pictures & sounds | Every picture the experiment can show and every sound it can play. |
 | Setup | HRF model | The response shape every graph uses. |
 | Setup | Scanner & display | TR, dummy volumes, trigger key, Run clock starts at, keys, display, Fixation mark, Jitter, What's on screen. |
 | Setup | Report | Methods paragraph, tables, figures, downloads, Publish. |
@@ -221,7 +221,7 @@ PYTHONPATH=runner python3 -m fmri_runner \
     --key-file key.txt --only ses-01 --participant 01
 ```
 
-Fetching mirrors the last Publish into `mirror/<experiment>/`, with the same `plans/` and `media/` a bundle has. The new copy replaces the old one only once all of it has arrived. Pictures already held are not fetched again.
+Fetching mirrors the last Publish into `mirror/<experiment>/`, with the same `plans/` and `media/` a bundle has. The new copy replaces the old one only once all of it has arrived. Pictures and sounds already held are not fetched again.
 
 If the designer cannot be reached, the last copy runs with a warning saying when it was published. `--offline` skips the network.
 
@@ -275,6 +275,8 @@ sub-01_ses-01_task-MyStudy_acq-pilot_run-01    a shortened run
 ### What is in them
 
 `<name>_events.tsv` has one row per segment, written as the run goes, so a crash keeps what had been shown. Onsets and durations are measured, in seconds from t0, the trigger the run started on.
+
+A run that plays sounds has two more columns: `sound`, the clip's name or the tone's frequency, and `sound_onset`, when PsychToolbox reports the sound left for the audio output.
 
 | Column | Meaning |
 |---|---|
@@ -352,9 +354,9 @@ Plans and results:
 |---|---|---|
 | `plans` | | Plan `.json` files, or folders of them. Required unless you use `--list-screens`, `--planner` or `--offline`. |
 | `--out DIR` | `data` | Where results go. |
-| `--media DIR` | `media/` beside `plans/` | The folder holding the pictures. |
+| `--media DIR` | `media/` beside `plans/` | The folder holding the pictures and sounds. |
 | `--participant ID` | the plan's, else `anon` | Label the results with this participant. |
-| `--check` | off | Only check the plans, the pictures and the key clashes, then stop. No PsychoPy needed. |
+| `--check` | off | Only check the plans, the pictures, the sounds and the key clashes, then stop. No PsychoPy needed. |
 | `--version` | | Show the version, then stop. |
 
 The scanner and the screen:
@@ -366,6 +368,7 @@ The scanner and the screen:
 | `--screen N` | `0` | Which display. The runner refuses a display that is not there, because PsychoPy would quietly use the first one. |
 | `--list-screens` | | Show the displays attached, then stop. |
 | `--flip WAY` | `none` | Mirror the display, for scanner optics that reverse it: `none`, `horizontal`, `vertical` or `both`. The plan does not change. The run record says how it was mirrored. |
+| `--mute` | off | Play no sound. The run record says `"muted": true`, and `sound_onset` is `n/a`. |
 
 How much to play:
 
@@ -421,7 +424,7 @@ During a run in `wait` mode the terminal warns if no pulse comes for 3 TRs, and 
 |---|---|
 | `0` | Everything played, or `--check`, `--list` or `--list-screens` finished. |
 | `1` | The run was stopped or failed. Results so far are saved. |
-| `2` | Bad arguments, a bad plan, a missing picture, a key clash or a missing screen. Nothing ran. |
+| `2` | Bad arguments, a bad plan, a missing picture or sound, a key clash, a missing screen, or no audio output for a plan with sound. Nothing ran. |
 
 ### What the terminal shows
 
@@ -449,3 +452,13 @@ This is fine for checking a task and not for real data. Allow Input Monitoring f
 Naming a backend with `--keyboard ptb` or `--keyboard iohub` skips the check, so on a blocked Mac it can bring the crash back.
 
 The `event` backend reads `psychopy.event` directly and not through PsychoPy's Keyboard class. On that backend Keyboard loses every key, Escape included (seen in PsychoPy 2026.2.2).
+
+### Sound
+
+A sound starts on the flip that shows its screen and stops with it. The runner asks for it two frames ahead, through PsychToolbox, which comes with PsychoPy. A clip longer than its phase is cut there with a 5 ms fade, and the designer warns about it beforehand. A response that blanks the screen, a pause and Escape also stop it.
+
+- It plays on the computer's default audio output. Set that to the scanner's audio system before starting the runner.
+- If the plan has sound and the output cannot be opened, the runner stops before the first run. `--mute` runs without sound.
+- `sound_onset` is measured up to the computer's output. Delay in headphones, amplifiers or air tubes comes after that, so measure it once at the scanner.
+- A plan with sound is `fmri-run-plan/2`. Runners older than 1.2 refuse it, so download a new bundle for a machine with an old one.
+- The browser player plays sound at ×1 only, and its timing is for checking, not for data.

@@ -115,7 +115,7 @@ const Trials = {
       const repeatHelp = Ui.t( tt.order === "shuffle" ? "trials.no_repeat_help_" + repeatNow : "trials.no_repeat_seq_help_" + repeatNow );
       fields.push( Ui.field( "trials.no_repeat" , Ui.select( repeatNow , repeatValues.map( ( v ) => [ v , Ui.t( "trials.no_repeat_" + v ) ] ) , ( v ) => this.edit( Ui.t( "undo.trial_changed" ) , ( t ) => { t.no_repeat = v; } ) , { key: "tt.norepeat" } ) , { col: "col-md" , help: repeatHelp } ) );
       if ( tt.order === "shuffle" ) {
-        fields.push( Ui.field( "trials.balance_by" , Ui.select( tt.balance_by , [ [ "" , Ui.t( "trials.balance_none" ) ] ].concat( list.columns.filter( ( c ) => c.type !== "image" ).map( ( c ) => [ c.key , c.label || c.key ] ) ) , ( v ) => this.edit( Ui.t( "undo.trial_changed" ) , ( t ) => { t.balance_by = v; } ) , { key: "tt.balance" } ) , { col: "col-md" } ) );
+        fields.push( Ui.field( "trials.balance_by" , Ui.select( tt.balance_by , [ [ "" , Ui.t( "trials.balance_none" ) ] ].concat( list.columns.filter( ( c ) => !Schema.isMediaColumn( c ) ).map( ( c ) => [ c.key , c.label || c.key ] ) ) , ( v ) => this.edit( Ui.t( "undo.trial_changed" ) , ( t ) => { t.balance_by = v; } ) , { key: "tt.balance" } ) , { col: "col-md" } ) );
         const pair = tt.balance_by ? Compile.balancePair( tt , Compile.itemsFor( tt , list ) ) : null;
         if ( pair ) {
           fields.push( Ui.field( "trials.balance_pct" , Ui.number( tt.balance_pct , ( v ) => this.edit( Ui.t( "undo.trial_changed" ) , ( t ) => { t.balance_pct = Math.max( 0 , Math.min( 100 , v ) ); } ) , { key: "tt.balancepct" , min: 0 , max: 100 , step: 1 } ) , { col: "col-md-2" , help: Ui.t( "trials.balance_pct_help" ).replace( "{value}" , pair[ 0 ] ) } ) );
@@ -190,7 +190,7 @@ const Trials = {
   // column holds in the list, counted among the items the other rows let
   // through. Picking "no filter" / "remove" in a row's select drops it.
   filterRows( tt , list ) {
-    const columns = list.columns.filter( ( c ) => c.type !== "image" );
+    const columns = list.columns.filter( ( c ) => !Schema.isMediaColumn( c ) );
     const rows = tt.filters.filter( ( row ) => columns.some( ( c ) => c.key === row.column ) );
     const valueOf = ( item , key ) => ( item.values[ key ] == null ? "" : String( item.values[ key ] ) );
     const out = [];
@@ -282,7 +282,7 @@ const Trials = {
   expectedKey( tt , phase , list , key , editPhase ) {
     const want = phase.response.correct;
     const keys = phase.response.keys;
-    const columns = list ? list.columns.filter( ( c ) => c.type !== "image" ) : [];
+    const columns = list ? list.columns.filter( ( c ) => !Schema.isMediaColumn( c ) ) : [];
     const options = [ [ "" , Ui.t( "trials.expected_none" ) ] ]
       .concat( keys.map( ( k ) => [ "key:" + k , Ui.t( "trials.expected_always" ).replace( "{key}" , k ) ] ) )
       .concat( columns.map( ( c ) => [ "col:" + c.key , Ui.t( "trials.expected_column" ).replace( "{column}" , c.label || c.key ) ] ) );
@@ -357,7 +357,7 @@ const Trials = {
     if ( phase.response.keys.length ) left.appendChild( this.expectedKey( tt , phase , list , key , editPhase ) );
     left.appendChild( Ui.heading( Ui.t( "trials.on_screen" ) , 4 , "mt-3" ) );
     left.appendChild( LayerEditor.render( {
-      layers: phase.layers , list: list , key: key,
+      layers: phase.layers , list: list , key: key , item: item,
       edit: ( label , fn ) => editPhase( label , ( p ) => fn( p.layers ) ),
     } ) );
     const right = Dom.el( "div" , { class: "col-xl-4" } );

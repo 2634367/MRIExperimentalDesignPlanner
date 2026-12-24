@@ -1,4 +1,4 @@
-// Design -> run plan (format fmri-run-plan/1): every onset, every jittered
+// Design -> run plan (format fmri-run-plan/1, or /2 with sound): every onset, every jittered
 // duration, every prompt item, every layer resolved to exactly what is drawn.
 //
 // The browser player (stage.js) and the PsychoPy runner (runner/fmri_runner)
@@ -11,6 +11,8 @@
 // unit so "don't repeat items within a session" holds across its runs.
 const Compile = {
   FORMAT: "fmri-run-plan/1",
+  // A plan that plays sounds, so a runner too old to play them refuses it.
+  FORMAT_SOUND: "fmri-run-plan/2",
 
   // mulberry32: small, fast, and the same sequence in every browser.
   rng( seed ) {
@@ -122,8 +124,10 @@ const Compile = {
 
   // A layer as drawn: placeholders filled, colours defaulted, pictures by
   // sha. Returns null for a layer that comes out empty (no text, no
-  // picture), which is how optional content works.
+  // picture), which is how optional content works, and for a sound, which is
+  // not drawn (see resolveSounds).
   resolveLayer( doc , layer , item , list ) {
+    if ( layer.kind === "sound" ) return null;
     const color = layer.color || doc.display.text_color;
     if ( layer.kind === "text" ) {
       const text = this.fill( layer.text , item , list );
@@ -135,7 +139,7 @@ const Compile = {
     if ( layer.kind === "image" ) {
       const media = this.fill( layer.media , item , list ).trim();
       const entry = media ? doc.media.find( ( m ) => m.id === media ) : null;
-      if ( !entry ) return null;
+      if ( !entry || Schema.isSound( entry ) ) return null;
       if ( layer.fit ) {
         // Full sized: as large as fits on the screen, centred, its shape kept.
         // Written out as a plain height and width, so the players need not
@@ -158,6 +162,27 @@ const Compile = {
   resolveLayers( doc , layers , item , list ) {
     const flat = [].concat( ...layers.map( ( layer ) => ( layer.kind === "fixation" ? doc.fixation.layers.map( ( mark ) => [ mark , null , null ] ) : [ [ layer , item , list ] ] ) ) );
     return flat.map( ( [ layer , from , source ] ) => this.resolveLayer( doc , layer , from , source ) ).filter( Boolean );
+  },
+
+  // What a layer list plays, kept apart from what it draws so nothing that
+  // draws has to know about sound. One with no file for this item is left out.
+  resolveSounds( doc , layers , item , list ) {
+    return layers.filter( ( layer ) => layer.kind === "sound" ).map( ( layer ) => {
+      if ( layer.source === "tone" ) {
+        return { kind: "tone" , frequency: layer.frequency , seconds: layer.seconds , volume: layer.volume , label: layer.frequency + " Hz" };
+      }
+      const media = this.fill( layer.media , item , list ).trim();
+      const entry = media ? doc.media.find( ( m ) => m.id === media ) : null;
+      return entry && Schema.isSound( entry ) ? { kind: "file" , media: media , volume: layer.volume , label: entry.name.slice( 0 , 200 ) } : null;
+    } ).filter( Boolean ).slice( 0 , 8 );
+  },
+
+  // A segment with its layers drawn and, only if there are any, its sounds.
+  present( segment , doc , layers , item , list ) {
+    segment.layers = this.resolveLayers( doc , layers , item , list );
+    const sounds = this.resolveSounds( doc , layers , item , list );
+    if ( sounds.length ) segment.sounds = sounds;
+    return segment;
   },
 
   // -- prompt items -----------------------------------------------------------
@@ -195,7 +220,7 @@ const Compile = {
   itemValues( item , list ) {
     const out = {};
     if ( !item || !list ) return out;
-    list.columns.filter( ( c ) => c.type !== "image" ).slice( 0 , 32 ).forEach( ( c ) => {
+    list.columns.filter( ( c ) => !Schema.isMediaColumn( c ) ).slice( 0 , 32 ).forEach( ( c ) => {
       const value = item.values[ c.key ] == null ? "" : String( item.values[ c.key ] );
       if ( value !== "" ) out[ c.key ] = value.slice( 0 , 2000 );
     } );
@@ -404,6 +429,10 @@ const Compile = {
       const entry = doc.media.find( ( m ) => m.id === layer.media );
       media[ layer.media ] = { ext: entry.ext , w: entry.w , h: entry.h };
     } ) );
+    segments.forEach( ( segment ) => ( segment.sounds || [] ).forEach( ( sound ) => {
+      plan.format = this.FORMAT_SOUND;
+      if ( sound.kind === "file" ) media[ sound.media ] = { ext: "wav" , seconds: doc.media.find( ( m ) => m.id === sound.media ).seconds };
+    } ) );
     return Object.assign( plan , {
       segments: segments,
       total_seconds: total,
@@ -436,11 +465,11 @@ const Compile = {
       t += segment.duration;
     };
     if ( run.instructions.enabled && options.instructions !== false ) {
-      const layers = this.resolveLayers( doc , run.instructions.layers , null , null );
-      if ( layers.length ) segments.push( { onset: 0 , duration: 0 , kind: "instructions" , label: I18n.get( "compile.instructions" ) , layers: layers } );
+      const screen = this.present( { onset: 0 , duration: 0 , kind: "instructions" , label: I18n.get( "compile.instructions" ) } , doc , run.instructions.layers , null , null );
+      if ( screen.layers.length || screen.sounds ) segments.push( screen );
     }
     const leadIn = Timing.leadDraw( run.lead_in , tr , rng );
-    if ( leadIn > 0 ) push( { kind: "lead_in" , label: I18n.get( "compile.lead_in" ) , duration: leadIn , layers: this.resolveLayers( doc , run.lead_in.layers ) } );
+    if ( leadIn > 0 ) push( this.present( { kind: "lead_in" , label: I18n.get( "compile.lead_in" ) , duration: leadIn } , doc , run.lead_in.layers ) );
 
     const allRepeats = this.trialSequence( run , streams.order , options.occurrence );
     // A pilot plays the first N block repetitions. Drawing is sequential, so
@@ -454,11 +483,10 @@ const Compile = {
         const picked = picker.pick( tt );
         const label = this.itemLabel( picked.item , picked.list );
         tt.phases.forEach( ( phase ) => {
-          const segment = {
+          const segment = this.present( {
             kind: "phase" , label: phase.name || "" , duration: Timing.sample( phase.duration , tr , rng ),
             trial: trialIndex , block: index , trial_type: tt.name || "" , phase: phase.name || "" ,
-            layers: this.resolveLayers( doc , phase.layers , picked.item , picked.list ),
-          };
+          } , doc , phase.layers , picked.item , picked.list );
           if ( picked.item ) {
             segment.item = picked.item.id;
             segment.item_label = label;
@@ -470,11 +498,11 @@ const Compile = {
         trialIndex += 1;
       } );
       if ( index < repeats.length - 1 && block.rest_after.seconds > 0 ) {
-        push( { kind: "rest" , block: index , label: block.name || I18n.get( "compile.rest" ) , duration: block.rest_after.seconds , layers: this.resolveLayers( doc , block.rest_after.layers ) } );
+        push( this.present( { kind: "rest" , block: index , label: block.name || I18n.get( "compile.rest" ) , duration: block.rest_after.seconds } , doc , block.rest_after.layers ) );
       }
     } );
     const leadOut = Timing.leadDraw( run.lead_out , tr , rng );
-    if ( leadOut > 0 ) push( { kind: "lead_out" , label: I18n.get( "compile.lead_out" ) , duration: leadOut , layers: this.resolveLayers( doc , run.lead_out.layers ) } );
+    if ( leadOut > 0 ) push( this.present( { kind: "lead_out" , label: I18n.get( "compile.lead_out" ) , duration: leadOut } , doc , run.lead_out.layers ) );
     const plan = this.finish( doc , this.header( doc , experiment , run , options ) , segments );
     plan.trace = segments.map( ( segment , index ) => trace[ index ] || null );
     if ( repeats.length < allRepeats.length ) plan.pilot_blocks = repeats.length;

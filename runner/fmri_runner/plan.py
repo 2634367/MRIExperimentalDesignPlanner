@@ -4,7 +4,7 @@ import json
 import math
 from pathlib import Path
 
-from . import FORMAT
+from . import FORMATS
 
 
 class PlanError(Exception):
@@ -31,24 +31,24 @@ def expand(paths):
 def load(path, media_dir=None):
     """Read one plan and check what the runner relies on. The designer's
     server has already checked the full shape; this catches a plan from a
-    newer designer, a hand edit, or a missing picture before any window
+    newer designer, a hand edit, or a missing picture or sound before any window
     opens."""
     try:
         plan = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise PlanError(f"{path}: not a readable plan ({error})")
-    if not isinstance(plan, dict) or plan.get("format") != FORMAT:
-        raise PlanError(f"{path}: not a {FORMAT} plan (format {plan.get('format') if isinstance(plan, dict) else None!r})")
+    if not isinstance(plan, dict) or plan.get("format") not in FORMATS:
+        raise PlanError(f"{path}: not a {' or '.join(FORMATS)} plan (format {plan.get('format') if isinstance(plan, dict) else None!r})")
     for key in ("run", "scanner", "display", "keys", "segments", "media"):
         if key not in plan:
             raise PlanError(f"{path}: missing {key!r}")
     folder = Path(media_dir) if media_dir else Path(path).resolve().parent.parent / "media"
     plan["_media_paths"] = {}
     for sha, entry in plan["media"].items():
-        picture = folder / f"{sha}.{entry['ext']}"
-        if not picture.is_file():
-            raise PlanError(f"{path}: picture {picture.name} is not in {folder}")
-        plan["_media_paths"][sha] = str(picture)
+        file = folder / f"{sha}.{entry['ext']}"
+        if not file.is_file():
+            raise PlanError(f"{path}: {'sound' if entry['ext'] == 'wav' else 'picture'} {file.name} is not in {folder}")
+        plan["_media_paths"][sha] = str(file)
     plan["_path"] = str(path)
     return plan
 
@@ -81,6 +81,10 @@ def shorten(plan, blocks):
     shared = 1 if scanner.get("t0") == "after_dummies" else 0
     return dict(plan, segments=kept, total_seconds=total, pilot_blocks=blocks,
                 volumes=scanner["dummy_volumes"] + math.ceil(total / scanner["tr"] - 1e-9) - shared)
+
+
+def sound_label(sounds):
+    return " + ".join(sound["label"] for sound in sounds)
 
 
 def summary(plan):

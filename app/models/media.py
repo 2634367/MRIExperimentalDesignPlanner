@@ -1,4 +1,4 @@
-"""Pictures: one file per distinct image under storage/media/, named by the
+"""Pictures and sounds: one file per distinct image or sound under storage/media/, named by the
 sha256 of its bytes, and one record per file saying which experiments use it.
 
 Content addressing means the same picture uploaded twice, or into two
@@ -10,7 +10,10 @@ experiment. Knowing a hash is not enough to fetch someone else's picture.
 The records are encrypted at rest like every other record; the image files
 are not. They sit in the app directory with the database (mode 0700), so they
 are backed up and protected together, but a copy of the storage folder shows
-the pictures.
+the pictures and sounds.
+
+A sound's record has a length, rate and channel count and no size in pixels;
+a picture's is the other way round. ("Picture" below means either.)
 """
 from __future__ import annotations
 
@@ -20,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from app.core import encryption, images
+from app.core import encryption, images, sounds
 from app.core.db import BUCKET_MEDIA, Record, Store
 from app.models import from_iso, to_iso, utc_now
 
@@ -38,6 +41,10 @@ class Media:
     size: int
     created_at: datetime
     experiments: list[str] = field(default_factory=list)
+    # A sound's; 0 for a picture, whose older records do not have them.
+    seconds: float = 0
+    rate: int = 0
+    channels: int = 0
 
     @property
     def filename(self) -> str:
@@ -45,7 +52,10 @@ class Media:
 
     def row(self) -> dict:
         """What the browser keeps in the experiment's media list."""
-        return {"id": self.sha, "mime": self.mime, "ext": self.ext, "w": self.width, "h": self.height, "size": self.size}
+        row = {"id": self.sha, "mime": self.mime, "ext": self.ext, "size": self.size}
+        if self.ext == sounds.EXT:
+            return {**row, "seconds": self.seconds, "rate": self.rate, "channels": self.channels}
+        return {**row, "w": self.width, "h": self.height}
 
     def to_record(self) -> Record:
         return {
@@ -57,6 +67,7 @@ class Media:
             "size": self.size,
             "created_at": to_iso(self.created_at),
             "experiments": list(self.experiments),
+            **({"seconds": self.seconds, "rate": self.rate, "channels": self.channels} if self.ext == sounds.EXT else {}),
         }
 
     @classmethod
@@ -70,6 +81,9 @@ class Media:
             size=record["size"],
             created_at=from_iso(record["created_at"]),
             experiments=list(record.get("experiments") or []),
+            seconds=record.get("seconds") or 0,
+            rate=record.get("rate") or 0,
+            channels=record.get("channels") or 0,
         )
 
 
@@ -83,12 +97,23 @@ def file_path(storage_dir: Path, media: Media) -> Path:
     return media_dir(storage_dir) / media.filename
 
 
+def describe(data: bytes) -> dict:
+    """What a file is, as the fields of its record. Raises
+    images.BadImageError or sounds.BadSoundError for one that cannot be used."""
+    if sounds.is_wav(data):
+        sound = sounds.inspect(data)
+        return {"mime": sound.mime, "ext": sound.ext, "width": 0, "height": 0,
+                "seconds": sound.seconds, "rate": sound.rate, "channels": sound.channels}
+    picture = images.inspect(data)
+    return {"mime": picture.mime, "ext": picture.ext, "width": picture.width, "height": picture.height}
+
+
 def add_media(store: Store, storage_dir: Path, data: bytes, experiment_id: str) -> Media:
-    """Store a picture (once) and attach it to an experiment. Raises
-    images.BadImageError for anything that is not a usable picture."""
-    info = images.inspect(data)
+    """Store a picture or a sound (once) and attach it to an experiment.
+    Raises what describe does for anything that is neither."""
+    info = describe(data)
     sha = encryption.sha256_bytes_hex(data)
-    target = media_dir(storage_dir) / f"{sha}.{info.ext}"
+    target = media_dir(storage_dir) / f"{sha}.{info['ext']}"
     if not target.exists():
         # Written beside the target and renamed, so a reader never sees half
         # a file and two simultaneous uploads of one picture cannot clash.
@@ -101,8 +126,7 @@ def add_media(store: Store, storage_dir: Path, data: bytes, experiment_id: str) 
     with store.transaction() as tx:
         record = tx.get(BUCKET_MEDIA, sha)
         media = Media.from_record(record) if record else Media(
-            sha=sha, mime=info.mime, ext=info.ext, width=info.width, height=info.height,
-            size=len(data), created_at=utc_now(),
+            sha=sha, size=len(data), created_at=utc_now(), **info,
         )
         if experiment_id not in media.experiments:
             media.experiments.append(experiment_id)

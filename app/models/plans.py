@@ -20,6 +20,10 @@ that only labels or describes (block, visit, pilot_blocks, scanner.t0) does
 not: every runner still plays such a plan correctly. (scanner.t0 says why
 dummy_volumes is what it is; that number is what makes a player start on the
 pulse the design chose.)
+
+FORMAT_SOUND is a plan that plays sounds, in segments' "sounds". A runner from
+before there were any refuses it, where it would have run it in silence. A plan
+with no sound is still FORMAT, so those runners go on playing it.
 """
 from __future__ import annotations
 
@@ -28,9 +32,11 @@ import re
 from typing import Any
 
 FORMAT = "fmri-run-plan/1"
+FORMAT_SOUND = "fmri-run-plan/2"
 
 MAX_SEGMENTS = 20_000
 MAX_LAYERS = 32
+MAX_SOUNDS = 8
 MAX_TEXT = 2_000
 MAX_NAME = 200
 MAX_PLANS = 64
@@ -44,6 +50,7 @@ KEY = re.compile(r"^[A-Za-z0-9_]{1,20}$")
 COLUMN_KEY = re.compile(r"^[a-z_][a-z0-9_]{0,63}$")
 MAX_ITEM_VALUES = 32
 MEDIA_EXT = ("png", "jpg", "gif", "webp")
+SOUND_EXT = "wav"
 
 
 class BadPlanError(ValueError):
@@ -147,7 +154,7 @@ def _choice(*allowed: str):
 
 def _sha(value: Any, where: str) -> None:
     if not isinstance(value, str) or not SHA.match(value):
-        _fail(where, "must be a picture's sha256")
+        _fail(where, "must be a file's sha256")
 
 
 def _layer(value: Any, where: str) -> None:
@@ -174,6 +181,25 @@ def _layers(value: Any, where: str) -> None:
         _layer(layer, f"{where}[{index}]")
 
 
+def _sound(value: Any, where: str) -> None:
+    if not isinstance(value, dict):
+        _fail(where, "must be an object")
+    common = {"kind": _choice("file", "tone"), "volume": _number(0, 1), "label": _string(MAX_NAME)}
+    if value.get("kind") == "file":
+        _object(value, where, {**common, "media": _sha})
+    elif value.get("kind") == "tone":
+        _object(value, where, {**common, "frequency": _number(20, 20_000), "seconds": _number(0.001, MAX_SECONDS)})
+    else:
+        _fail(f"{where}.kind", "must be file or tone")
+
+
+def _sounds(value: Any, where: str) -> None:
+    if not isinstance(value, list) or not 1 <= len(value) <= MAX_SOUNDS:
+        _fail(where, f"must be a list of 1 to {MAX_SOUNDS} sounds")
+    for index, sound in enumerate(value):
+        _sound(sound, f"{where}[{index}]")
+
+
 def _segment(value: Any, where: str) -> None:
     _object(
         value,
@@ -193,12 +219,16 @@ def _segment(value: Any, where: str) -> None:
             "item": _string(MAX_NAME),
             "item_label": _string(MAX_TEXT),
             "item_values": _item_values,
+            "sounds": _sounds,
             "response": lambda response, at: _object(response, at, {"keys": _keys}, {"ends_phase": _boolean, "correct": _key}),
         },
     )
 
 
 def _media_entry(value: Any, where: str) -> None:
+    if isinstance(value, dict) and value.get("ext") == SOUND_EXT:
+        _object(value, where, {"ext": _choice(SOUND_EXT), "seconds": _number(0, MAX_SECONDS)})
+        return
     _object(value, where, {"ext": _choice(*MEDIA_EXT), "w": _integer(1, 100_000), "h": _integer(1, 100_000)})
 
 
@@ -209,7 +239,7 @@ def check_plan(plan: Any) -> dict:
         plan,
         "plan",
         {
-            "format": _choice(FORMAT),
+            "format": _choice(FORMAT, FORMAT_SOUND),
             "experiment": lambda v, w: _object(v, w, {"id": _string(64), "name": _string(MAX_NAME)}),
             "run": lambda v, w: _object(v, w, {"id": _string(64), "name": _string(MAX_NAME), "label": _string(64, False)}),
             "participant": _string(64),
@@ -251,14 +281,20 @@ def check_plan(plan: Any) -> dict:
             previous_end = segment["onset"] + segment["duration"]
     media = plan["media"]
     if not isinstance(media, dict) or len(media) > 10_000:
-        _fail("plan.media", "must be an object of pictures")
+        _fail("plan.media", "must be an object of pictures and sounds")
     for sha, entry in media.items():
         _sha(sha, "plan.media key")
         _media_entry(entry, f"plan.media[{sha[:12]}]")
     for index, segment in enumerate(segments):
         for position, layer in enumerate(segment["layers"]):
-            if layer["kind"] == "image" and layer["media"] not in media:
+            if layer["kind"] == "image" and media.get(layer["media"], {}).get("ext") not in MEDIA_EXT:
                 _fail(f"plan.segments[{index}].layers[{position}]", "uses a picture that is not in plan.media")
+        for position, sound in enumerate(segment.get("sounds") or []):
+            where = f"plan.segments[{index}].sounds[{position}]"
+            if plan["format"] != FORMAT_SOUND:
+                _fail(where, f"only a {FORMAT_SOUND} plan plays sounds")
+            if sound["kind"] == "file" and media.get(sound["media"], {}).get("ext") != SOUND_EXT:
+                _fail(where, "uses a sound that is not in plan.media")
     return plan
 
 

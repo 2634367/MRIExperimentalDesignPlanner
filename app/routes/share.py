@@ -202,9 +202,9 @@ class SharedMediaPath(RequestType):
 
 
 @route(
-    "GET /s/{credential}/media/{filename}", summary="A picture, through a share link",
+    "GET /s/{credential}/media/{filename}", summary="A picture or sound, through a share link",
     tag=TAG, access=PUBLIC, errors=(404,), reply_type="application/octet-stream",
-    reply_description="The picture, in its own image type",
+    reply_description="The file, in its own type",
 )
 def shared_media(request: Request, body: SharedMediaPath) -> Response:
     _, experiment = _load(request, body.credential)
@@ -217,7 +217,7 @@ def shared_media(request: Request, body: SharedMediaPath) -> Response:
 class SharedBundleRequest(SharedRequest):
     plans: Annotated[
         list[dict[str, Any]],
-        Meta(description=f"1 to {MAX_PLANS} run plans (fmri-run-plan/1), as static/js/compile.js makes them.",
+        Meta(description=f"1 to {MAX_PLANS} run plans (fmri-run-plan/1 or /2), as static/js/compile.js makes them.",
              extra={"error": f"send 1 to {MAX_PLANS} run plans"}),
     ]
 

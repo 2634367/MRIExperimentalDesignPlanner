@@ -210,7 +210,7 @@ const Prompts = {
         tt.filters.forEach( ( row ) => { if ( row.column === oldKey ) row.column = key; } );
         tt.phases.forEach( ( phase ) => phase.layers.forEach( ( layer ) => {
           if ( layer.kind === "text" ) layer.text = swap( layer.text );
-          if ( layer.kind === "image" ) layer.media = swap( layer.media );
+          if ( layer.kind === "image" || layer.kind === "sound" ) layer.media = swap( layer.media );
         } ) );
       } );
     } );
@@ -273,14 +273,14 @@ const Prompts = {
       const key = "item." + item.id + "." + c.key;
       const value = item.values[ c.key ] || "";
       let cell;
-      if ( c.type === "image" ) {
-        cell = this.imageCell( value , setValue( c.key ) , key );
+      if ( Schema.isMediaColumn( c ) ) {
+        cell = this.mediaCell( value , setValue( c.key ) , key , c.type );
       } else if ( c.type === "number" ) {
         cell = Ui.input( "number" , value , ( v , input ) => setValue( c.key )( input.value ) , { key: key , small: true , step: "any" } );
       } else {
         cell = Ui.text( value , setValue( c.key ) , { key: key , small: true } );
       }
-      row.appendChild( Dom.el( "td" , { class: c.type === "image" ? "image-cell" : "" , children: [ cell ] } ) );
+      row.appendChild( Dom.el( "td" , { class: Schema.isMediaColumn( c ) ? "image-cell" : "" , children: [ cell ] } ) );
     } );
     const actions = Dom.el( "div" , { class: "row-actions" } );
     actions.appendChild( Ui.icon( "eye" , Ui.t( "lists.preview_item" ) , () => this.previewItem( list , item ) ) );
@@ -297,24 +297,25 @@ const Prompts = {
     return row;
   },
 
-  imageCell( value , commit , key ) {
+  mediaCell( value , commit , key , type ) {
+    const sound = type === "sound";
     const entry = Doc.doc.media.find( ( m ) => m.id === value ) || null;
     const cell = Dom.el( "div" , { class: "d-flex align-items-center gap-1" } );
     if ( entry ) {
-      cell.appendChild( MediaLibrary.thumb( entry , { class: "thumb-sm" } ) );
+      cell.appendChild( Schema.isSound( entry ) ? Sounds.button( () => Sounds.entry( entry ) ) : MediaLibrary.thumb( entry , { class: "thumb-sm" } ) );
       cell.appendChild( Dom.el( "span" , { class: "small text-truncate image-name" , text: entry.name } ) );
     } else if ( value ) {
       cell.appendChild( Dom.badge( Ui.t( "lists.picture_missing" ) , "danger" ) );
     }
     if ( !Doc.readOnly ) {
-      const choose = Ui.icon( "image" , Ui.t( "layers.choose_picture" ) , async () => {
-        const sha = await MediaLibrary.pick();
+      const choose = Ui.icon( sound ? "music-note-list" : "image" , Ui.t( "layers.choose_picture" ) , async () => {
+        const sha = await MediaLibrary.pick( type );
         if ( sha ) commit( sha );
       } );
       choose.setAttribute( "data-key" , key );
       cell.appendChild( choose );
       if ( value ) cell.appendChild( Ui.icon( "x-lg" , Ui.t( "ui.clear" ) , () => commit( "" ) ) );
-      MediaLibrary.dropTarget( cell , ( ids ) => commit( ids[ ids.length - 1 ] ) );
+      MediaLibrary.dropTarget( cell , ( ids ) => commit( ids[ ids.length - 1 ] ) , type );
     }
     return cell;
   },
@@ -324,7 +325,7 @@ const Prompts = {
     this.edit( Ui.t( "undo.item_added" ) , ( l ) => l.items.push( fresh ) );
     this.filter = "";
     window.setTimeout( () => {
-      const first = list.columns.find( ( c ) => c.type !== "image" );
+      const first = list.columns.find( ( c ) => !Schema.isMediaColumn( c ) );
       const input = first && document.querySelector( '[data-key="item.' + fresh.id + "." + first.key + '"]' );
       if ( input ) input.focus();
     } , 50 );
@@ -372,7 +373,7 @@ const Prompts = {
   exportCsv( list ) {
     const names = Object.fromEntries( Doc.doc.media.map( ( m ) => [ m.id , m.name ] ) );
     const rows = [ list.columns.map( ( c ) => c.label || c.key ) ];
-    list.items.forEach( ( item ) => rows.push( list.columns.map( ( c ) => ( c.type === "image" ? names[ item.values[ c.key ] ] || "" : item.values[ c.key ] ) ) ) );
+    list.items.forEach( ( item ) => rows.push( list.columns.map( ( c ) => ( Schema.isMediaColumn( c ) ? names[ item.values[ c.key ] ] || "" : item.values[ c.key ] ) ) ) );
     Ui.download( ( list.name || "prompts" ).replace( /[^A-Za-z0-9_-]+/g , "-" ) + ".csv" , new Blob( [ Ui.toCsv( rows ) ] , { type: "text/csv" } ) );
   },
 
@@ -408,7 +409,8 @@ const Prompts = {
 
   // First row is headers, matched to columns by label or key; new headers
   // become new columns. In a picture column a URL is fetched (the server
-  // keeps a copy) and a name matches a picture already in the library.
+  // keeps a copy) and a name matches a picture already in the library. A
+  // sound column only matches names.
   async importRows( list , rows , mode ) {
     const headers = rows[ 0 ].map( ( h ) => h.trim() );
     const data = rows.slice( 1 );
@@ -418,13 +420,15 @@ const Prompts = {
       const existing = list.columns.find( ( c ) => c.label.toLowerCase() === lower || c.key === lower );
       if ( existing ) return { key: existing.key , type: existing.type , fresh: null };
       const looksImage = data.some( ( r ) => /^https?:\/\/\S+\.(png|jpe?g|gif|webp)(\?|$)/i.test( ( r[ headers.indexOf( header ) ] || "" ).trim() ) );
-      const column = Schema.column( header || Ui.t( "lists.new_column" ) , looksImage ? "image" : "text" , keys );
+      const looksSound = data.some( ( r ) => Sounds.FILE.test( ( r[ headers.indexOf( header ) ] || "" ).trim() ) );
+      const column = Schema.column( header || Ui.t( "lists.new_column" ) , looksImage ? "image" : looksSound ? "sound" : "text" , keys );
       keys.push( column.key );
       return { key: column.key , type: column.type , fresh: column };
     } );
 
     // Pictures first: fetch URLs once each, match names to the library.
-    const byName = Object.fromEntries( Doc.doc.media.map( ( m ) => [ m.name.toLowerCase() , m.id ] ) );
+    const namesOf = ( kind ) => Object.fromEntries( MediaLibrary.entries( kind ).map( ( m ) => [ m.name.toLowerCase() , m.id ] ) );
+    const byName = { image: namesOf( "image" ) , sound: namesOf( "sound" ) };
     const fetched = {};
     const urls = new Set();
     plan.forEach( ( p , col ) => {
@@ -442,10 +446,10 @@ const Prompts = {
     }
     const resolve = ( p , raw ) => {
       const v = ( raw || "" ).trim();
-      if ( p.type !== "image" ) return v;
+      if ( p.type !== "image" && p.type !== "sound" ) return v;
       if ( fetched[ v ] ) return fetched[ v ];
       if ( /^[0-9a-f]{64}$/.test( v ) ) return v;
-      return byName[ v.replace( /\.[^.]+$/ , "" ).toLowerCase() ] || byName[ v.toLowerCase() ] || "";
+      return byName[ p.type ][ v.replace( /\.[^.]+$/ , "" ).toLowerCase() ] || byName[ p.type ][ v.toLowerCase() ] || "";
     };
     const items = data.map( ( r ) => {
       const values = {};

@@ -54,7 +54,44 @@ const Stage = {
     try {
       if ( this.root.requestFullscreen ) this.root.requestFullscreen().catch( () => {} );
     } catch ( error ) { /* windowed is fine */ }
+    this.loadSounds();
+  },
+
+  // Every sound of every run is decoded before the first one starts, so none
+  // is late for having to be fetched.
+  async loadSounds() {
+    const root = this.root;
+    const sounds = [].concat( ...this.plans.map( ( plan ) => [].concat( ...plan.segments.map( ( s ) => s.sounds || [] ) ) ) );
+    if ( sounds.length ) {
+      this.plan = this.plans[ 0 ];
+      this.clock = null;
+      this.state = "loading";
+      this.say( I18n.get( "player.loading_sounds" ) );
+      Sounds.audio();
+      try {
+        await Sounds.load( sounds , this.options.mediaUrl );
+      } catch ( error ) {
+        Dom.toast( I18n.get( "media.sound_failed" ) , "error" );
+      }
+      // Closed, or started again, while that was going on.
+      if ( this.root !== root ) return;
+      this.say( "" );
+    }
     this.startPlan();
+  },
+
+  // Sound only makes sense in real time, so it is silent at any other speed.
+  // wait: seconds until the screen it belongs to is up.
+  playSound( segment , limit , wait ) {
+    this.stopSound();
+    if ( !segment.sounds || this.clock.speed !== 1 ) return;
+    this.sound = Sounds.start( segment.sounds , limit , wait );
+    this.addLog( "sound" , segment.sounds.map( ( s ) => s.label ).join( " + " ) );
+  },
+
+  stopSound() {
+    if ( this.sound ) this.sound.stop();
+    this.sound = null;
   },
 
   build() {
@@ -207,6 +244,7 @@ const Stage = {
     if ( this.instructions.length ) {
       this.state = "instructions";
       Display.render( this.screen , this.instructions[ 0 ].layers , this.context );
+      this.playSound( this.instructions[ 0 ] , 0 , 0 );
       this.say( I18n.get( "player.press_to_start" ).replace( "{keys}" , plan.keys.advance.join( "/" ) ) );
     } else {
       this.waitForScanner();
@@ -215,6 +253,7 @@ const Stage = {
 
   waitForScanner() {
     const plan = this.plan;
+    this.stopSound();
     Display.render( this.screen , [] , this.context );
     const needed = Math.max( 1 , plan.scanner.dummy_volumes );
     if ( this.options.scanner === "none" ) {
@@ -274,6 +313,7 @@ const Stage = {
     if ( !this.clock ) return;
     this.rebase();
     this.clock.speed = speed;
+    if ( speed !== 1 ) this.stopSound();
     this.speed.value = String( speed );
   },
 
@@ -308,6 +348,7 @@ const Stage = {
     this.answered = null;
     const segment = this.segments[ i ];
     Display.render( this.screen , segment.layers , this.context );
+    this.playSound( segment , segment.duration , this.frameMs / 1000 );
     this.measured.push( { index: i , planned: segment.onset , onset: Timing.round4( t ) } );
     const what = [ segment.trial != null ? I18n.get( "player.trial" ) + " " + ( segment.trial + 1 ) : "" , segment.trial_type , segment.label , segment.item_label ].filter( Boolean ).join( " · " );
     this.addLog( segment.kind , what , ( t - segment.onset ) / this.clock.speed * 1000 );
@@ -316,6 +357,7 @@ const Stage = {
   finishPlan( t ) {
     this.state = "between";
     this.clock.running = false;
+    this.stopSound();
     this.addLog( "end" , this.plan.run.label );
     const drift = this.measured.map( ( m ) => ( m.onset - m.planned ) / this.clock.speed * 1000 );
     const trials = new Set( this.segments.filter( ( s ) => s.trial != null ).map( ( s ) => s.trial ) ).size;
@@ -350,6 +392,7 @@ const Stage = {
       this.rebase();
       this.clock.running = false;
       this.state = "paused";
+      this.stopSound();
       this.pauseButton.firstChild.className = "bi bi-play-fill";
       this.addLog( "pause" , "" );
     } else if ( this.state === "paused" ) {
@@ -406,7 +449,10 @@ const Stage = {
         this.answered = { key: key , t: t };
         this.responses.push( { segment: this.idx , key: key , rt: Timing.round4( t - segment.onset ) } );
         this.addLog( "response" , key + " · " + Timing.round4( t - segment.onset ) + " s" );
-        if ( segment.response.ends_phase ) Display.render( this.screen , [] , this.context );
+        if ( segment.response.ends_phase ) {
+          Display.render( this.screen , [] , this.context );
+          this.stopSound();
+        }
       }
     }
   },
@@ -423,6 +469,7 @@ const Stage = {
         text += " · " + ( segment.trial_type ? segment.trial_type + " › " : "" ) + segment.label;
         if ( segment.item_label ) text += " · “" + segment.item_label.slice( 0 , 40 ) + "”";
       }
+      if ( this.clock.speed !== 1 && plan.segments.some( ( s ) => s.sounds ) ) text += " · " + I18n.get( "player.silent" );
       if ( this.state === "paused" ) text += " · " + I18n.get( "player.paused" );
     }
     if ( this.hudText.textContent !== text ) this.hudText.textContent = text;
@@ -441,6 +488,7 @@ const Stage = {
 
   stop() {
     if ( !this.root ) return;
+    this.stopSound();
     cancelAnimationFrame( this.raf );
     window.clearTimeout( this.timer );
     window.removeEventListener( "keydown" , this.onKey , true );

@@ -31,7 +31,7 @@ const Inventory = {
   // Equal for layers that look the same in the same place. Ids and the
   // wrapping of a line too short to wrap do not count.
   signature( layer ) {
-    if ( layer.kind === "fixation" ) return "fixation";
+    if ( layer.kind === "fixation" || layer.kind === "sound" ) return layer.kind;
     const place = layer.pos.join( "," );
     if ( layer.kind === "text" ) return [ "text" , layer.text , layer.height , layer.color , layer.bold , place ].join( "|" );
     if ( layer.kind === "image" ) return [ "image" , layer.media , layer.height , layer.fit , place ].join( "|" );
@@ -40,7 +40,7 @@ const Inventory = {
 
   // Layers that draw nothing are not on screen.
   blank( layer ) {
-    return ( layer.kind === "text" && !layer.text.trim() ) || ( layer.kind === "image" && !layer.media );
+    return layer.kind === "sound" || ( layer.kind === "text" && !layer.text.trim() ) || ( layer.kind === "image" && !layer.media );
   },
 
   // [{ signature, layer, places[], count }], commonest first.

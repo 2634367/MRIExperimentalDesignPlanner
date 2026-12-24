@@ -6,6 +6,7 @@ far is still written to --out, and --from-run starts again where it stopped.
 
   --screen N        which display, numbered as --list-screens shows them
   --flip WAY        mirror the display, for optics that reverse it
+  --mute            play no sound, to check a task quietly
   --pilot           a quick look: first 2 blocks, no scanner, in a window
   --blocks N        only the first N blocks of each run
   --from-run N      start at the Nth plan given
@@ -42,7 +43,7 @@ def arguments(argv):
     parser = argparse.ArgumentParser(prog="fmri_runner", description="Play fMRI run plans in PsychoPy.")
     parser.add_argument("plans", nargs="*", help="plan .json files, or folders of them")
     parser.add_argument("--out", default="data", help="where results go (default: data)")
-    parser.add_argument("--media", default=None, help="folder holding the pictures (default: media/ beside plans/)")
+    parser.add_argument("--media", default=None, help="folder holding the pictures and sounds (default: media/ beside plans/)")
     parser.add_argument("--scanner", choices=("wait", "simulate", "none"), default=None,
                         help="wait for the trigger key (the default), simulate pulses at the TR, or start straight away")
     parser.add_argument("--windowed", action="store_true", help="a window instead of full screen")
@@ -50,6 +51,7 @@ def arguments(argv):
     parser.add_argument("--list-screens", action="store_true", help="show the displays attached, then stop")
     parser.add_argument("--flip", choices=tuple(FLIPS), default="none",
                         help="mirror the display, for scanner optics that reverse it (default: none)")
+    parser.add_argument("--mute", action="store_true", help="play no sound; the results say so")
     parser.add_argument("--blocks", type=int, default=None, help="play only the first N blocks of each run")
     parser.add_argument("--from-run", type=int, default=1, help="start at the Nth plan given, to carry on after stopping")
     parser.add_argument("--pilot", action="store_true",
@@ -67,7 +69,7 @@ def arguments(argv):
     parser.add_argument("--mirror", default=MIRROR, help=f"where fetched plans are kept (default: {MIRROR})")
     parser.add_argument("--offline", action="store_true", help="use the last fetched copy without trying the network")
     parser.add_argument("--participant", default="", help="label the results with this participant")
-    parser.add_argument("--check", action="store_true", help="only check the plans and pictures, then stop")
+    parser.add_argument("--check", action="store_true", help="only check the plans, pictures and sounds, then stop")
     parser.add_argument("--version", action="version", version=f"fmri_runner {__version__}")
     args = parser.parse_args(argv)
     fetching = bool(args.planner or args.offline)
@@ -225,12 +227,27 @@ def main(argv=None):
     # PsychoPy only from here on, so --check runs anywhere.
     from .log import Log
     from .readout import Readout
-    from .schedule import UNFINISHED, Player, Window, between_runs, screens
+    from .schedule import UNFINISHED, Player, Window, between_runs, clock, screens
+    from .sound import Speaker, SoundError, has_sound
 
     problem = screen_problem(args.screen, screens())
     if problem:
         print(f"fmri_runner: {problem}", file=sys.stderr)
         return 2
+    speaker = None
+    noisy = any(has_sound(plan) for plan in loaded)
+    if noisy and args.mute:
+        print("[sound] muted: no sound will play", flush=True)
+    elif noisy:
+        # A silent run of a task with sound is worse than none, so this comes
+        # before the window and stops everything.
+        try:
+            speaker = Speaker(clock)
+            for plan in loaded:
+                speaker.load(plan)
+        except SoundError as error:
+            print(f"fmri_runner: {error}. Use --mute to run without sound.", file=sys.stderr)
+            return 2
     backend, warning = keyboard_backend(args.keyboard)
     if warning:
         print(warning, flush=True)
@@ -255,11 +272,13 @@ def main(argv=None):
                 print(f"[data] WARNING: {plan['run']['label']} already has results: {earlier}", flush=True)
             log.log("run_start", plan=plan["_path"], scanner=args.scanner, seed=plan["seed"])
             print(f"[run] {number}/{len(loaded)} {plan['run']['label']} ({args.scanner})", flush=True)
-            player = Player(window, plan, log, args.scanner, Readout(plan, args.quiet), pause_keys)
+            player = Player(window, plan, log, args.scanner, Readout(plan, args.quiet), pause_keys, speaker)
             record = player.record
             record["participant"] = args.participant or plan.get("participant") or ""
             if args.flip != "none":
                 record["flip"] = args.flip
+            if args.mute and has_sound(plan):
+                record["muted"] = True
             # What is left if the runner dies too hard to save anything else.
             log.write_run(name, dict(record, aborted=True, error=UNFINISHED))
             events = log.open_events(name, plan["segments"])
@@ -289,6 +308,8 @@ def main(argv=None):
         traceback.print_exc()
         status = 1
     finally:
+        if speaker:
+            speaker.close()
         window.close()
     if status and next_run <= len(loaded):
         print(f"[quit] stopped -- to start again at {loaded[next_run - 1]['run']['label']}, "
